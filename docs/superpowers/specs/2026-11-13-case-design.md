@@ -1,6 +1,6 @@
 # E-ink typewriter: case and hardware design (prototype)
 
-Date: 2026-11-13. Status: draft for approval.
+Date: 2026-11-13. Status: approved by Kieran 2026-11-13 (he asked for the build plan, with the bought plate).
 
 ## Intent
 Kieran is building a distraction-free e-ink writing device and wants a case for it, plus a complete list of the parts still to buy. This is a **prototype**: it has to fit, fold, protect the screen and run on a battery. How it looks does not matter yet.
@@ -16,7 +16,7 @@ Related documents:
 | Waveshare 6" HD e-paper panel (138.4 x 101.8 x 1.01 mm outline, 122.4 x 90.6 mm display area) | Owned |
 | IT8951 Driver HAT (B), plugged onto the Pi | Owned |
 | 6" e-Paper Adapter (B) between HAT and panel | Owned but latch broken; replacement requested from OpenELAB. Panel has not yet shown an image. |
-| 60% hot-swap keyboard PCB with the controller and a USB-C port built in, standard GH60 size and screw positions (285 x 94.6 mm) | To buy (Kieran's decision). Candidate: KBDfans DZ60RGB V2 hot-swap, 63 keys with arrow keys. |
+| 60% hot-swap keyboard PCB with the controller and a USB-C port built in, standard GH60 size and screw positions (285 x 94.6 mm) | To buy (Kieran's decision). Chosen by Kieran: KBDfans DZ60RGB V2 hot-swap, 63 keys with arrow keys. |
 | MX switches | Owned |
 | Battery, charger/boost, switch, button, hinges | To buy (see parts list) |
 
@@ -63,7 +63,7 @@ Kieran's decisions are marked. The rest are my calls and can be changed.
 - **Printed on an Ender 3** (Kieran).
 - **Screen centred in the lid, no small display** (Kieran).
 - **Lid in three pieces** (Kieran accepted "for now"): a centre piece about 200 mm wide and two side wings of about 50 mm each (the sketch shown to Kieran said 220 and 53; changed after review and the move to a 60% keyboard). The panel, Pi, driver HAT and adapter all mount in the centre piece, so no seam passes behind anything fragile.
-- **Base in two halves**, seam down the middle (Kieran accepted "for now"). The keyboard plate and PCB screw into both halves and bridge the seam.
+- **Base in two halves**, seam down the middle (Kieran accepted "for now"). The keyboard PCB screws into standoffs in both halves and bridges the seam.
 - **Plain look** (Kieran: it is a prototype). Flat faces, simple chamfers, whatever prints cleanly.
 
 ```
@@ -124,9 +124,10 @@ Base (seen from above), seam in the middle
 ## Parts still to buy
 | Part | Qty | Notes |
 |---|---|---|
-| 60% hot-swap keyboard PCB, controller and USB-C built in | 1 | Candidate: KBDfans DZ60RGB V2 hot-swap (63 keys, arrow keys). Any GH60-size hot-swap board works. |
+| 60% hot-swap keyboard PCB, controller and USB-C built in | 1 | Chosen by Kieran: KBDfans DZ60RGB V2 hot-swap (63 keys, arrow keys). Any GH60-size hot-swap board works. |
 | Keycaps, MX | 1 set | OEM or Cherry profile (not SA or MT3). Must cover the PCB's layout: the arrow-key layout needs a 1.75u right Shift and 6.25u spacebar; check the set lists 60% arrow-layout support |
-| Stabilizers | 1 set | One 6.25u for the spacebar and 2u ones for the long keys, in the mount style the PCB takes |
+| Keyboard plate | 1 | Chosen by Kieran: KBDfans DZ60 CNC aluminum 60% plate, **Plate-B (2.25U left shift)**, SKU PJ0057. KBDfans lists Plate-B as compatible with the DZ60RGB V2; Plate-A is not. https://kbdfans.com/collections/60-layout-plate-1/products/dz60-cnc-aluminum-plate |
+| Stabilizers | 1 set | One 6.25u for the spacebar and 2u ones for the long keys. The PCB's page lists Cherry screw-in or Cherry PCB-mount stabilizers as compatible. |
 | Protected 18650 pack, 1S2P | 1 | Reputable brand, built-in protection board |
 | Charger + 5 V boost module | 1 | At least 2 A charge, 2.4 A out |
 | 1S battery level indicator | 1 | Optional |
@@ -141,7 +142,7 @@ Base (seen from above), seam in the middle
 | Digital calipers | 1 | Needed for every measurement here |
 | USB power meter | 1 | Optional; confirms battery life |
 
-Printed, not bought: the keyboard plate, all case pieces, the cable barrel.
+Printed, not bought: all case pieces and the cable barrel. The keyboard plate is bought (see above). Plates of this kind normally have no screw holes of their own: the PCB screws down onto standoffs in the base (tray mount) and the plate rides on the switches. Confirm on the real parts; the plate's outline still sets the opening in the base's top.
 Still outstanding from before: the replacement 6" e-Paper Adapter (B).
 
 ## Order of work
@@ -159,7 +160,7 @@ Still outstanding from before: the replacement 6" e-Paper Adapter (B).
 - Opening it up to fix something takes a screwdriver, not a knife.
 
 ## Left to the builder
-Wall thicknesses, exact joint geometry, print orientation and supports, layout inside the rear bay, strain relief for the hinge cable, the keyboard plate thickness and cut-outs, vent or access holes (SD card, the Pi's USB ports), and the file layout of the CadQuery project.
+Wall thicknesses, exact joint geometry, print orientation and supports, layout inside the rear bay, strain relief for the hinge cable, vent or access holes (SD card, the Pi's USB ports), and the file layout of the CadQuery project.
 
 ## Known unknowns
 - The panel has not yet displayed an image (adapter board pending). The lid can still be designed, since its size is known.
