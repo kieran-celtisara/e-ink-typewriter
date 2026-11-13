@@ -1,0 +1,4 @@
+# Lets the writing app shut the Pi down without a password. Nothing else.
+# Install: sudo cp deploy/typewriter-shutdown.sudoers /etc/sudoers.d/typewriter-shutdown
+#          sudo chmod 440 /etc/sudoers.d/typewriter-shutdown
+kbondy ALL=(root) NOPASSWD: /usr/sbin/shutdown -h now
