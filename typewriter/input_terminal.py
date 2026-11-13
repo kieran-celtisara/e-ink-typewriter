@@ -72,7 +72,7 @@ def read_events(timeout: float = 0.5) -> Iterator[Event | None]:
     saved = termios.tcgetattr(fd)
     raw = termios.tcgetattr(fd)
     raw[0] &= ~(termios.IXON | termios.ICRNL | termios.INLCR)
-    raw[3] &= ~(termios.ICANON | termios.ECHO)
+    raw[3] &= ~(termios.ICANON | termios.ECHO | termios.IEXTEN)
     raw[6][termios.VMIN] = 1
     raw[6][termios.VTIME] = 0
     termios.tcsetattr(fd, termios.TCSADRAIN, raw)

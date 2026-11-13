@@ -49,17 +49,23 @@ class App:
         self._files: list[Path] = []
 
         self.folder.mkdir(parents=True, exist_ok=True)
-        existing = files.list_files(self.folder)
-        if existing:
-            self.open_file(existing[0])
+        for candidate in files.list_files(self.folder):
+            if self.open_file(candidate):
+                break
         else:
+            failure = self.status
             self.new_file()
+            self.status = failure
         self._render()
 
     # ---- files ----
 
     def save(self) -> bool:
-        return self._write()
+        ok = self._write()
+        if ok:
+            # The next write snapshots what was just saved into <name>.bak.
+            self._needs_backup = True
+        return ok
 
     def _write(self) -> bool:
         try:
@@ -78,10 +84,15 @@ class App:
     def _flush_before_switch(self) -> bool:
         return not self.buffer.dirty or self.save()
 
-    def open_file(self, path: Path) -> None:
+    def open_file(self, path: Path) -> bool:
         if not self._flush_before_switch():
-            return
-        loaded = files.load(path)
+            return False
+        try:
+            loaded = files.load(path)
+        except OSError as exc:
+            self.status = f"Open failed: {path.name}: {exc.strerror or exc}"
+            self.screen = "edit"
+            return False
         self.buffer = TextBuffer.from_text(loaded.text)
         self.buffer.row = len(self.buffer.lines) - 1
         self.buffer.col = len(self.buffer.lines[-1])
@@ -93,6 +104,7 @@ class App:
         self._top = 0
         self.status = ""
         self.screen = "edit"
+        return True
 
     def new_file(self) -> None:
         if not self._flush_before_switch():
@@ -213,7 +225,11 @@ class App:
             elif self._flush_before_switch():
                 self.screen = "bye"
                 self._render()
-                self._shutdown()
+                try:
+                    self._shutdown()
+                except Exception as exc:
+                    self.screen = "edit"
+                    self.status = f"Shutdown failed: {exc}"
 
     # ---- drawing ----
 

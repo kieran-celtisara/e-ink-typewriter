@@ -59,6 +59,29 @@ def test_render_changes_with_text_cursor_and_highlight():
 
 def test_render_survives_odd_text():
     font = load_font(config.FONT_PX)
-    odd = state(rows=[("café \U0001F600", False), ("bad \udce9 byte", False)])
+    odd = state(
+        rows=[
+            ("café \U0001F600", False),
+            ("bad \udce9 byte", False),
+            ("cr\rlf \x1c sep \u0085   tab\there", False),
+        ]
+    )
     img = render_screen(odd, SIZE, font)
     assert img.size == SIZE
+
+
+def ink_box(img):
+    return ImageChops.invert(img).getbbox()
+
+
+def test_cursor_sits_right_after_the_last_character():
+    font = load_font(config.FONT_PX)
+    geom = text_geometry(SIZE, font)
+    text = "a" * 45
+    plain = render_screen(state(rows=[(text, False)]), SIZE, font)
+    with_cursor = render_screen(state(rows=[(text, False)], cursor=(0, 45)), SIZE, font)
+    left, top, right, bottom = geom.row_rect(0)
+    cursor_box = ImageChops.difference(plain, with_cursor).getbbox()
+    text_box = ink_box(plain.crop((0, top, SIZE[0], bottom)))
+    assert cursor_box is not None
+    assert abs(cursor_box[0] - text_box[2]) <= 8

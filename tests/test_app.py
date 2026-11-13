@@ -254,7 +254,7 @@ def test_crlf_file_keeps_crlf_through_app(tmp_path):
 
 def test_up_down_move_by_screen_row_in_wrapped_paragraph(tmp_path):
     app, _, _ = make_app(tmp_path)
-    type_text(app, "word " * 40)
+    type_text(app, "word " * 39 + "abc")
     rows = wrap(app.buffer.lines, app.geom.cols)
     idx, col_in_row = cursor_row_col(rows, 0, app.buffer.col)
     assert idx > 1
@@ -275,3 +275,99 @@ def test_pageup_pagedown_move_a_screenful(tmp_path):
     assert app.buffer.row == app.geom.rows
     app.handle(Command("pageup"))
     assert app.buffer.row == 0
+
+
+def test_bak_refreshes_after_explicit_save(tmp_path):
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "n.md").write_text("v0")
+    app, clock, _ = make_app(tmp_path, folder)
+    type_text(app, "A")
+    app.handle(Command("save"))
+    type_text(app, "B")
+    clock.t += 3.0
+    app.tick()
+    assert (folder / "n.md").read_text() == "v0AB"
+    assert (folder / "n.md.bak").read_text() == "v0A"
+
+
+def test_new_file_gets_bak_after_first_save(tmp_path):
+    app, clock, _ = make_app(tmp_path)
+    type_text(app, "x")
+    app.handle(Command("save"))
+    type_text(app, "y")
+    clock.t += 3.0
+    app.tick()
+    bak = app.path.with_name(app.path.name + ".bak")
+    assert app.path.read_text() == "xy"
+    assert bak.read_text() == "x"
+
+
+def test_open_failure_keeps_current_file(tmp_path):
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    a = folder / "a.md"
+    b = folder / "b.md"
+    a.write_text("A")
+    b.write_text("B")
+    os.utime(a, (1000, 1000))
+    os.utime(b, (2000, 2000))
+    app, _, _ = make_app(tmp_path, folder)
+    app.handle(Command("open"))
+    a.unlink()
+    app.handle(Command("down"))
+    app.handle(Command("enter"))
+    assert app.path == b
+    assert app.buffer.text() == "B"
+    assert app.screen == "edit"
+    assert "open failed" in app.status.lower()
+
+
+def test_startup_skips_unreadable_newest_file(tmp_path, monkeypatch):
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    old = folder / "old.md"
+    new = folder / "new.md"
+    old.write_text("OLD")
+    new.write_text("NEW")
+    os.utime(old, (1000, 1000))
+    os.utime(new, (2000, 2000))
+    real_load = files.load
+
+    def flaky(path):
+        if path.name == "new.md":
+            raise PermissionError(13, "Permission denied")
+        return real_load(path)
+
+    monkeypatch.setattr(files, "load", flaky)
+    app, _, _ = make_app(tmp_path, folder)
+    assert app.path == old
+    assert app.buffer.text() == "OLD"
+
+
+def test_startup_with_every_file_unreadable_starts_new_file(tmp_path, monkeypatch):
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "only.md").write_text("X")
+
+    def always_fail(path):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(files, "load", always_fail)
+    app, _, _ = make_app(tmp_path, folder)
+    assert app.buffer.text() == ""
+    assert app.path.name.startswith("2026-11-13-1402")
+
+
+def test_shutdown_failure_returns_to_edit(tmp_path):
+    def failing():
+        raise OSError("sudo: a password is required")
+
+    app, _, _ = make_app(tmp_path, shutdown=failing)
+    type_text(app, "x")
+    app.handle(Command("quit"))
+    app.handle(Command("down"))
+    app.handle(Command("enter"))
+    assert app.screen == "edit"
+    assert "shutdown failed" in app.status.lower()
+    assert app.path.read_text() == "x"

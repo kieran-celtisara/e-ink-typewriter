@@ -21,7 +21,7 @@ Type in the terminal. Each frame is written to `out.png`. Keys: Ctrl+S save, Ctr
 On the Pi (over SSH):
 
 ```bash
-sudo apt install -y python3-dev build-essential python3-venv
+sudo apt install -y python3-dev build-essential python3-venv fonts-dejavu-core
 python3 -m venv .venv
 .venv/bin/pip install -e ".[pi]"
 .venv/bin/python -m typewriter --input evdev --image-path ~/out.png
@@ -33,7 +33,9 @@ Plug the keyboard into the Pi's **USB** micro-USB port (with an OTG adapter), ty
 
 ### Allow "Shut down" from the quit menu
 
-The app runs `sudo shutdown -h now`. To allow only that command without a password:
+With `--input evdev` (the keyboard on the Pi), "Shut down" runs `sudo -n /usr/sbin/shutdown -h now`; from a terminal
+(`--input terminal`) it only exits the program, so it can never shut down your Mac. If the sudo rule is missing the app
+shows "Shutdown failed" and carries on. To allow only that command without a password:
 
 ```bash
 sudo visudo -cf deploy/typewriter-shutdown.sudoers

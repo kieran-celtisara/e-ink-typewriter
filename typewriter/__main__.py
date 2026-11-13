@@ -1,8 +1,9 @@
 import argparse
+import signal
 from collections.abc import Iterable
 from pathlib import Path
 
-from typewriter import config
+from typewriter import config, power
 from typewriter.app import App
 from typewriter.display import Display, ImageFileDisplay
 from typewriter.fonts import load_font
@@ -35,22 +36,49 @@ def _make_events(args: argparse.Namespace) -> Iterable:
     return read_events()
 
 
+def _raise_interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
+def _catch_stop_signals() -> dict:
+    """Turn SIGTERM/SIGHUP into a clean exit so unsaved text is written first."""
+    previous = {}
+    for name in ("SIGTERM", "SIGHUP"):
+        sig = getattr(signal, name, None)
+        if sig is None:
+            continue
+        try:
+            previous[sig] = signal.signal(sig, _raise_interrupt)
+        except ValueError:  # not the main thread
+            pass
+    return previous
+
+
 def main(argv: list[str] | None = None, events: Iterable | None = None) -> int:
     args = parse_args(argv)
     display = _make_display(args)
-    app = App(args.dir, display, load_font(config.FONT_PX))
+    stop: list[bool] = []
+    # The real shutdown only runs with the keyboard attached to the Pi.
+    # From a terminal, "Shut down" just ends the program.
+    shutdown = power.safe_shutdown if args.input == "evdev" else (lambda: stop.append(True))
+    app = App(args.dir, display, load_font(config.FONT_PX), shutdown=shutdown)
     source = events if events is not None else _make_events(args)
+    previous = _catch_stop_signals()
     try:
         for event in source:
             if event is not None:
                 app.handle(event)
             app.tick()
+            if stop:
+                break
     except KeyboardInterrupt:
         pass
     finally:
         if app.buffer.dirty:
             app.save()
         display.close()
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
     return 0
 
 

@@ -1,4 +1,5 @@
 import math
+import unicodedata
 from dataclasses import dataclass
 
 from PIL import Image, ImageDraw
@@ -62,8 +63,22 @@ def text_geometry(size: tuple[int, int], font) -> Geometry:
 
 
 def _clean(text: str) -> str:
-    # Undecodable bytes arrive as lone surrogates; show them as "?".
-    return text.encode("utf-8", errors="replace").decode("utf-8")
+    """Make text safe to draw, one character in, one character out.
+
+    Undecodable bytes (lone surrogates) and control or line-separator
+    characters become "?" because the text shaper rejects them; a tab
+    becomes one space so the cursor math stays one cell per character.
+    """
+    text = text.encode("utf-8", errors="replace").decode("utf-8")
+    out = []
+    for ch in text:
+        if ch == "\t":
+            out.append(" ")
+        elif unicodedata.category(ch) in ("Cc", "Zl", "Zp"):
+            out.append("?")
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def _fit(text: str, max_chars: int) -> str:
@@ -104,8 +119,13 @@ def render_screen(state: ScreenState, size: tuple[int, int], font) -> Image.Imag
         row, col = state.cursor
         if 0 <= row < geom.rows:
             _, top, _, bottom = geom.row_rect(row)
-            x = geom.text_left + col * geom.cell_w
-            draw.rectangle([x, bottom - 5, x + geom.cell_w, bottom - 2], fill=0)
+            shown = _clean(state.rows[row][0]) if row < len(state.rows) else ""
+            # Measure the text itself: the font's real advance is a little
+            # narrower than the whole-pixel cell used for the row grid.
+            x = geom.text_left + round(font.getlength(shown[:col]))
+            under = shown[col : col + 1] or "M"
+            width = max(1, round(font.getlength(under)))
+            draw.rectangle([x, bottom - 5, x + width, bottom - 2], fill=0)
 
     put(_MARGIN, bottom_y, f"{state.words} words")
     status = _fit(state.status, geom.cols // 2)

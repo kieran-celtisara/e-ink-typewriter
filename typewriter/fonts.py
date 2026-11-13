@@ -15,7 +15,7 @@ def load_font(px: int) -> ImageFont.FreeTypeFont:
     for candidate in _CANDIDATES:
         if Path(candidate).exists():
             try:
-                return ImageFont.truetype(candidate, px)
+                return ImageFont.truetype(candidate, px, layout_engine=ImageFont.Layout.BASIC)
             except OSError:
                 continue
     return ImageFont.load_default(px)

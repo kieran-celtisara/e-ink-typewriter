@@ -44,3 +44,33 @@ def test_key_name_handles_evdev_shapes():
     assert key_name("KEY_A") == "KEY_A"
     assert key_name(["KEY_MIN_INTERESTING", "KEY_MUTE"]) == "KEY_MIN_INTERESTING"
     assert key_name(None) is None
+
+
+def test_terminal_mode_shut_down_exits_instead_of_shutting_down(tmp_path, monkeypatch):
+    from typewriter import power
+
+    monkeypatch.setattr(power, "safe_shutdown", lambda: pytest.fail("real shutdown ran"))
+    folder = tmp_path / "writing"
+    main(
+        ["--dir", str(folder), "--image-path", str(tmp_path / "o.png")],
+        events=[Char("a"), Command("quit"), Command("down"), Command("enter"), Char("z")],
+    )
+    assert files.list_files(folder)[0].read_text() == "a"
+
+
+def test_sigterm_saves_unsaved_text_and_restores_handler(tmp_path):
+    import os
+    import signal
+
+    before = signal.getsignal(signal.SIGTERM)
+
+    def events():
+        yield Char("h")
+        yield Char("i")
+        os.kill(os.getpid(), signal.SIGTERM)
+        yield Char("!")
+
+    folder = tmp_path / "writing"
+    main(["--dir", str(folder), "--image-path", str(tmp_path / "o.png")], events=events())
+    assert files.list_files(folder)[0].read_text() == "hi"
+    assert signal.getsignal(signal.SIGTERM) == before
