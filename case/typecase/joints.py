@@ -1,7 +1,9 @@
 """Fastener and seam helpers shared by every printed piece.
 
-Heat-set inserts are always seated so that tightening the screw pulls the insert
-further into its hole, never out of it.
+Joints that carry load (seams, hinge lands, the bezel) press each heat-set insert
+in from the side opposite the screw, so tightening pulls the insert into its seat.
+`insert_boss` is the simple blind form, where the screw pulls against the insert's
+grip; it is used only for light covers and board standoffs.
 """
 
 from __future__ import annotations
@@ -60,21 +62,6 @@ def insert_boss(p: Params, size: Size, height: float) -> cq.Workplane:
     return cyl(boss_od(p, size), 0, height).cut(cyl(insert_d(p, size), height - depth, height))
 
 
-def through_boss(p: Params, size: Size, height: float) -> cq.Workplane:
-    """A post standing on Z=0 for a screw that enters from below (Z=0).
-
-    The insert is pressed in from the top, so the screw pulls it down into its seat.
-    """
-    depth = insert_hole_depth(p, size)
-    if height < depth + MIN_FLOOR:
-        raise ValueError(f"boss of {height} mm is too short for a screw-from-below insert")
-    return (
-        cyl(boss_od(p, size), 0, height)
-        .cut(cyl(insert_d(p, size), height - depth, height))
-        .cut(cyl(screw_clearance_d(size), 0, height - depth))
-    )
-
-
 def lap_screw_ys(length: float) -> list[float]:
     """Screw positions along a seam: at least two, never more than 40 mm apart."""
     n = max(2, math.ceil(length / 40.0))
@@ -85,9 +72,10 @@ def lap_pair(p: Params, length: float, thickness: float) -> tuple[cq.Workplane, 
     """Two mating tongues for a seam running along Y from 0 to `length`.
 
     The seam sits at X=0; the tongues overlap from X=-5 to X=+5 and together fill
-    Z=0..thickness. `a` is the lower tongue (on the bed side) and carries the inserts;
-    it belongs to the piece on the -X side. `b` is the upper tongue with screw
-    clearance holes; it belongs to the piece on the +X side.
+    Z=0..thickness. `a` is the lower tongue (on the bed side) and belongs to the piece
+    on the -X side; its inserts are pressed in from the underside (Z=0). `b` is the
+    upper tongue and belongs to the piece on the +X side; screws pass down through it
+    and through `a` into the inserts, which pulls them into their seats.
     """
     depth = insert_hole_depth(p, "m3")
     h_a = thickness - LAP_COVER_T - FIT_GAP
@@ -98,6 +86,7 @@ def lap_pair(p: Params, length: float, thickness: float) -> tuple[cq.Workplane, 
     a = box(-half, 0, 0, half - FIT_GAP, length, h_a)
     b = box(-half + FIT_GAP, 0, h_a + FIT_GAP, half, length, thickness)
     for y in lap_screw_ys(length):
-        a = a.cut(cyl(insert_d(p, "m3"), h_a - depth, h_a, 0, y))
+        a = a.cut(cyl(insert_d(p, "m3"), -1, depth, 0, y))
+        a = a.cut(cyl(screw_clearance_d("m3"), depth, h_a + 1, 0, y))
         b = b.cut(cyl(screw_clearance_d("m3"), h_a, thickness + 1, 0, y))
     return a, b

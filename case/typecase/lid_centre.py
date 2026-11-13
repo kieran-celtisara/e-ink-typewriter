@@ -19,10 +19,11 @@ BEZEL_BORDER = 15.0      # bezel width outside the panel pocket
 LAND_W, LAND_D, LAND_H = 30.0, 20.0, 8.0   # hinge mounting land
 LAND_GRID = (20.0, 10.0)                    # insert grid on each land
 HAT_BOSS_H = 6.0
-HAT_CENTRE_Y = 95.0
-ADAPTER_Y0 = 22.0
+ADAPTER_PLATFORM_H = 8.0  # lifts the adapter so the ribbon loops round a gentle bend
 ADAPTER_RIM_T, ADAPTER_RIM_H = 1.6, 2.0
-RIBBON_SLOT_Y = (10.0, 18.0)
+MIN_RIBBON_RADIUS = 5.0
+CLEARANCE = 1.0          # least gap allowed between features that must not merge
+CLAMP_W, CLAMP_T = 8.0, 2.4
 WIRE_NOTCH_W, WIRE_NOTCH_H = 12.0, 6.0
 BUTTON_X = 60.0
 
@@ -38,7 +39,8 @@ def body_w(p: Params) -> float:
 
 
 def height(p: Params) -> float:
-    return p["wall"] + p["stack_h"]
+    """Front plate, then the standoffs the stack stands on, then the stack itself."""
+    return p["wall"] + HAT_BOSS_H + p["stack_h"]
 
 
 def panel_pocket_box(p: Params) -> tuple[float, float, float, float, float, float]:
@@ -71,7 +73,46 @@ def bezel_screw_xy(p: Params) -> list[tuple[float, float]]:
 def ribbon_slot_xy(p: Params) -> tuple[float, float, float, float]:
     half = (p["ribbon_w"] + 4) / 2
     cx = p["ribbon_offset_x"]
-    return (cx - half, RIBBON_SLOT_Y[0], cx + half, RIBBON_SLOT_Y[1])
+    return (cx - half, p["ribbon_slot_y0"], cx + half, p["ribbon_slot_y1"])
+
+
+def ribbon_bend_radius(p: Params) -> float:
+    """Radius of the loop the ribbon makes from the panel, through the slot, to the adapter."""
+    return (ADAPTER_PLATFORM_H + p["wall"] + p["panel_t"] / 2) / 2
+
+
+def adapter_xy(p: Params) -> tuple[float, float, float, float]:
+    """Footprint of the adapter platform, rim included."""
+    cx = p["ribbon_offset_x"] - p["adapter_conn_offset_x"]
+    half = p["adapter_w"] / 2 + 0.3 + ADAPTER_RIM_T
+    y0 = p["adapter_y0"]
+    return (cx - half, y0, cx + half, y0 + p["adapter_d"] + 0.6 + ADAPTER_RIM_T)
+
+
+def adapter_top(p: Params) -> float:
+    return p["wall"] + ADAPTER_PLATFORM_H + ADAPTER_RIM_H
+
+
+def adapter_clamp_xy(p: Params) -> list[tuple[float, float]]:
+    """Two posts beside the adapter for the bar that holds it down."""
+    x0, y0, x1, y1 = adapter_xy(p)
+    off = joints.boss_od(p, "m2") / 2 + 0.5
+    return [(x0 - off, (y0 + y1) / 2), (x1 + off, (y0 + y1) / 2)]
+
+
+def adapter_clamp(p: Params) -> cq.Workplane:
+    """A flat bar screwed across the adapter board so it cannot lift or shift."""
+    (xa, _), (xb, _) = adapter_clamp_xy(p)
+    half = (xb - xa) / 2
+    bar = box(-half - 5, -CLAMP_W / 2, 0, half + 5, CLAMP_W / 2, CLAMP_T)
+    for x in (-half, half):
+        bar = bar.cut(cyl(joints.screw_clearance_d("m2"), -1, CLAMP_T + 1, x, 0))
+    return bar
+
+
+def hat_xy(p: Params) -> tuple[float, float, float, float]:
+    cy = p["hat_centre_y"]
+    return (-p["hat_w"] / 2, cy - p["hat_d"] / 2, p["hat_w"] / 2, cy + p["hat_d"] / 2)
 
 
 def back_screw_xy(p: Params) -> list[tuple[float, float]]:
@@ -97,10 +138,65 @@ def land_insert_xy(p: Params, side: int) -> list[tuple[float, float]]:
 
 def hat_boss_xy(p: Params) -> list[tuple[float, float]]:
     dx, dy = p["hat_hole_dx"] / 2, p["hat_hole_dy"] / 2
-    return [(sx * dx, HAT_CENTRE_Y + sy * dy) for sx in (-1, 1) for sy in (-1, 1)]
+    return [(sx * dx, p["hat_centre_y"] + sy * dy) for sx in (-1, 1) for sy in (-1, 1)]
+
+
+def _rect_gap(a, b) -> float:
+    """Gap between two XY rectangles (x0, y0, x1, y1); negative if they overlap."""
+    dx = max(a[0] - b[2], b[0] - a[2])
+    dy = max(a[1] - b[3], b[1] - a[3])
+    return max(dx, dy) if (dx < 0 and dy < 0) else (max(dx, 0) ** 2 + max(dy, 0) ** 2) ** 0.5
+
+
+def _circle_gap(rect, x, y, r) -> float:
+    dx = max(rect[0] - x, 0, x - rect[2])
+    dy = max(rect[1] - y, 0, y - rect[3])
+    return (dx * dx + dy * dy) ** 0.5 - r
+
+
+def check_layout(p: Params) -> None:
+    """Refuse a layout where measured parts would cut into, or merge with, each other."""
+    r3, r2 = joints.boss_od(p, "m3") / 2, joints.boss_od(p, "m2") / 2
+    slot, adapter, hat = ribbon_slot_xy(p), adapter_xy(p), hat_xy(p)
+    lands = [land_xy(p, side) for side in (-1, 1)]
+    posts = [("bezel screw boss", x, y, r3) for x, y in bezel_screw_xy(p)]
+    posts += [("back cover post", x, y, r3) for x, y in back_screw_xy(p)]
+    tall_posts = [q for q in posts if q[0] == "back cover post"]
+    standoffs = [("HAT standoff", x, y, r2) for x, y in hat_boss_xy(p)]
+    problems = []
+
+    def rects(name_a, a, name_b, b):
+        if _rect_gap(a, b) < CLEARANCE:
+            problems.append(f"{name_a} is within {CLEARANCE} mm of {name_b}")
+
+    def circles(name_a, a, group):
+        for name_b, x, y, r in group:
+            if _circle_gap(a, x, y, r) < CLEARANCE:
+                problems.append(f"{name_a} is within {CLEARANCE} mm of a {name_b} at ({x:.1f}, {y:.1f})")
+
+    circles("ribbon slot", slot, posts + standoffs)
+    circles("adapter platform", adapter, posts + standoffs)
+    circles("HAT outline", hat, tall_posts)
+    rects("adapter platform", adapter, "the HAT outline", hat)
+    for land in lands:
+        rects("ribbon slot", slot, "a hinge land", land)
+        rects("adapter platform", adapter, "a hinge land", land)
+        rects("HAT outline", hat, "a hinge land", land)
+    _, py0, _, _, _, _ = panel_pocket_box(p)
+    if slot[3] > py0 - 1.0:
+        problems.append("ribbon slot reaches under the glass")
+    if ribbon_bend_radius(p) < MIN_RIBBON_RADIUS:
+        problems.append(f"ribbon bend radius is under {MIN_RIBBON_RADIUS} mm")
+    half = body_w(p) / 2 - p["wall"]
+    for name, rect in (("adapter platform", adapter), ("HAT outline", hat)):
+        if rect[0] < -half or rect[2] > half or rect[3] > DEPTH(p) - p["wall"]:
+            problems.append(f"{name} does not fit inside the bay")
+    if problems:
+        raise ValueError("lid layout does not work: " + "; ".join(problems))
 
 
 def build(p: Params) -> cq.Workplane:
+    check_layout(p)
     w, d, t, top = body_w(p) / 2, DEPTH(p), p["wall"], height(p)
     m3_depth = joints.insert_hole_depth(p, "m3")
     bezel_boss_top = t + m3_depth
@@ -129,11 +225,12 @@ def build(p: Params) -> cq.Workplane:
     for x, y in hat_boss_xy(p):                                     # HAT / Pi standoffs
         part = part.union(joints.insert_boss(p, "m2", HAT_BOSS_H).translate((x, y, t)))
 
-    ax = p["ribbon_offset_x"]                                       # adapter board rim, open
-    aw, ad, r = p["adapter_w"] / 2 + 0.3, p["adapter_d"] + 0.6, ADAPTER_RIM_T  # toward the slot
-    rim = box(ax - aw - r, ADAPTER_Y0, t, ax + aw + r, ADAPTER_Y0 + ad + r, t + ADAPTER_RIM_H)
-    rim = rim.cut(box(ax - aw, ADAPTER_Y0 - 1, t, ax + aw, ADAPTER_Y0 + ad, t + ADAPTER_RIM_H + 1))
-    part = part.union(rim)
+    ax0, ay0, ax1, ay1 = adapter_xy(p)                              # adapter platform and rim,
+    plat, r = t + ADAPTER_PLATFORM_H, ADAPTER_RIM_T                 # rim open toward the slot
+    part = part.union(box(ax0, ay0, t, ax1, ay1, plat + ADAPTER_RIM_H))
+    part = part.cut(box(ax0 + r, ay0 - 1, plat, ax1 - r, ay1 - r, plat + ADAPTER_RIM_H + 1))
+    for x, y in adapter_clamp_xy(p):                                # posts for the clamp bar
+        part = part.union(joints.insert_boss(p, "m2", adapter_top(p) - t).translate((x, y, t)))
 
     # --- holes ---
     for x, y in bezel_screw_xy(p):          # screw enters from the front, insert sits behind
@@ -142,9 +239,10 @@ def build(p: Params) -> cq.Workplane:
     for x, y in back_screw_xy(p):
         part = part.cut(cyl(joints.insert_d(p, "m3"), top - m3_depth, top + 1, x, y))
     for side in (-1, 1):
-        land_top = t + LAND_H
-        for x, y in land_insert_xy(p, side):
-            part = part.cut(cyl(joints.insert_d(p, "m3"), land_top - m3_depth, land_top + 1, x, y))
+        land_top = t + LAND_H               # carrier screws enter from the bay; the insert
+        for x, y in land_insert_xy(p, side):    # is pressed in from the front face
+            part = part.cut(cyl(joints.insert_d(p, "m3"), -1, m3_depth, x, y))
+            part = part.cut(cyl(joints.screw_clearance_d("m3"), m3_depth, land_top + 1, x, y))
         x0, _, x1, _ = land_xy(p, side)     # opening in the hinge-edge wall for the carrier
         part = part.cut(box(x0, -1, land_top, x1, t + 0.01, top + 1))
 

@@ -18,7 +18,10 @@ Tools: digital calipers, a kitchen scale.
 | `adapter_w`, `adapter_d` | 6" e-Paper Adapter (B) board | Board outline. |
 | `hat_w`, `hat_d` | IT8951 Driver HAT (B) | Board outline. |
 | `hat_hole_dx`, `hat_hole_dy` | Pi Zero mounting holes | Centre to centre: measure inside edge to inside edge of two holes and add one hole diameter. |
-| `stack_h` | Adapter + HAT + Pi, stacked as they will sit | From the underside of the Pi to the tallest point on top, plus 2 mm. |
+| `stack_h` | Driver HAT + Pi, plugged together | From the underside of the lower board to the tallest point on top, plus 2 mm. (The model adds the standoffs itself.) |
+| `ribbon_offset_x` | Where the ribbon leaves the panel | From the panel's centre line to the ribbon's centre line; right is positive, seen from the front. |
+| `adapter_conn_offset_x` | Adapter's panel connector | From the adapter board's centre line to the connector's centre line. |
+| `adapter_y0`, `ribbon_slot_y0`, `ribbon_slot_y1`, `hat_centre_y` | Layout guesses | Lay the panel, adapter and HAT on the draft print with their cables connected. If the ribbon loops without a kink and the HAT's cable reaches, mark them measured; otherwise change them. **These assume the ribbon leaves the panel's hinge-side edge; if it does not, tell Claude before printing.** |
 | `button_d` | Shutdown push button | Diameter of its threaded body. |
 
 ## Tuned by printing a coupon

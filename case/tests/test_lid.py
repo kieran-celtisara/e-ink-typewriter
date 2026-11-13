@@ -1,6 +1,6 @@
 import pytest
 
-from typecase import bezel, export, lid_back, lid_centre
+from typecase import bezel, export, joints, lid_back, lid_centre
 from typecase.bed import fits_bed, size
 
 from helpers import box, overlap, vol
@@ -127,4 +127,70 @@ def test_back_cover_matches_the_centre_body(p):
 
 
 def test_bay_is_deep_enough_for_the_stack(p):
-    assert size(lid_centre.build(p))[2] == pytest.approx(p["wall"] + p["stack_h"])
+    """The stack stands on its standoffs, so the bay must hold both."""
+    expected = p["wall"] + lid_centre.HAT_BOSS_H + p["stack_h"]
+    assert size(lid_centre.build(p))[2] == pytest.approx(expected)
+
+
+def test_ribbon_bends_no_tighter_than_5mm(p):
+    r = lid_centre.ribbon_bend_radius(p)
+    assert r >= 5.0
+    _, y0, _, y1 = lid_centre.ribbon_slot_xy(p)
+    assert y0 <= p["adapter_y0"] - r, "slot must leave room for the loop"
+    assert y1 >= p["adapter_y0"] - 2.0, "slot must reach the adapter's edge"
+
+
+def test_adapter_is_raised_on_a_platform(p):
+    ax = p["ribbon_offset_x"] - p["adapter_conn_offset_x"]
+    y = p["adapter_y0"] + p["adapter_d"] / 2
+    t = p["wall"]
+    probe = box(ax - 2, y - 2, t + 0.1, ax + 2, y + 2, t + lid_centre.ADAPTER_PLATFORM_H - 0.1)
+    assert overlap(lid_centre.build(p), probe) == pytest.approx(vol(probe), rel=1e-6)
+
+
+def test_layout_guesses_are_tracked_by_the_gate(p):
+    p.reset_used()
+    lid_centre.build(p)
+    layout = {"adapter_y0", "ribbon_slot_y0", "ribbon_slot_y1", "hat_centre_y",
+              "hat_w", "hat_d", "adapter_conn_offset_x", "ribbon_offset_x"}
+    assert layout <= p.used()
+    assert all(p.status(n) == "estimated" for n in layout)
+
+
+def test_offcentre_ribbon_that_would_cut_a_post_is_refused(p):
+    with pytest.raises(ValueError, match="ribbon slot"):
+        lid_centre.build(p.with_values(ribbon_offset_x=20.0))
+
+
+def test_adapter_that_would_run_into_the_hat_is_refused(p):
+    with pytest.raises(ValueError, match="adapter"):
+        lid_centre.build(p.with_values(adapter_d=60.0))
+
+
+def test_hinge_land_inserts_are_seated_by_their_screws(p):
+    """Carrier screws enter from the bay; the insert is pressed in from the front face."""
+    c = lid_centre.build(p)
+    depth = joints.insert_hole_depth(p, "m3")
+    land_top = p["wall"] + lid_centre.LAND_H
+    for side in (-1, 1):
+        for x, y in lid_centre.land_insert_xy(p, side):
+            pin = box(x - 0.5, y - 0.5, -1, x + 0.5, y + 0.5, land_top + 1)
+            assert overlap(c, pin) == 0, "hole must go right through"
+            # just outside the screw clearance, inside the insert diameter
+            a = (x + 1.85, y - 0.2, x + 2.1, y + 0.2)
+            assert overlap(c, box(a[0], a[1], 0.1, a[2], a[3], depth - 0.1)) == 0
+            assert overlap(c, box(a[0], a[1], depth + 0.2, a[2], a[3], land_top - 0.1)) > 0
+
+
+def test_adapter_clamp_screws_onto_two_bosses(p):
+    (x0, y0), (x1, y1) = lid_centre.adapter_clamp_xy(p)
+    c = lid_centre.build(p)
+    top = lid_centre.adapter_top(p)
+    for x, y in ((x0, y0), (x1, y1)):
+        assert overlap(c, box(x - 0.5, y - 0.5, top - 2, x + 0.5, y + 0.5, top + 1)) == 0
+        assert overlap(c, box(x + 2.0, y - 0.3, top - 2, x + 2.6, y + 0.3, top - 0.1)) > 0
+    clamp = lid_centre.adapter_clamp(p)
+    half = (x1 - x0) / 2
+    for x in (-half, half):
+        assert overlap(clamp, box(x - 0.5, -0.5, -1, x + 0.5, 0.5, 10)) == 0
+    assert "adapter_clamp" in export.PARTS

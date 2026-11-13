@@ -245,3 +245,29 @@ note = "design choice: lid and base front-to-back size; the base must fit inside
 value = 0.0
 status = "estimated"
 note = "placeholder: how far the panel ribbon's centre sits from the panel's centre line, along the hinge-side edge (+ is right, seen from the front)"
+
+[adapter_y0]
+value = 22.0
+status = "estimated"
+note = "layout guess: distance from the lid's hinge edge to the adapter board's nearest edge; depends on the ribbon's free length"
+
+[adapter_conn_offset_x]
+value = 0.0
+status = "estimated"
+note = "placeholder: how far the adapter's panel connector sits from the adapter board's centre line"
+
+[ribbon_slot_y0]
+value = 10.0
+status = "estimated"
+note = "layout guess: ribbon slot start, from the hinge edge; assumes the ribbon leaves the panel's hinge-side edge"
+
+[ribbon_slot_y1]
+value = 22.0
+status = "estimated"
+note = "layout guess: ribbon slot end, from the hinge edge"
+
+[hat_centre_y]
+value = 95.0
+status = "estimated"
+note = "layout guess: centre of the driver HAT + Pi stack, from the hinge edge; depends on the adapter-to-HAT cable length"
+

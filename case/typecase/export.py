@@ -27,6 +27,7 @@ PARTS: dict[str, Callable[[Params], cq.Workplane]] = {
     "lid_centre": lid_centre.build,
     "bezel": bezel.build,
     "lid_back": lid_back.build,
+    "adapter_clamp": lid_centre.adapter_clamp,
 }
 
 

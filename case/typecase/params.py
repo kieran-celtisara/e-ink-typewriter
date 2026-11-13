@@ -52,6 +52,15 @@ class Params:
     def reset_used(self) -> None:
         self._used.clear()
 
+    def with_values(self, **values: float) -> "Params":
+        """A copy with some values changed, for what-if checks. Statuses are kept."""
+        table = {name: dict(row) for name, row in self._table.items()}
+        for name, value in values.items():
+            if name not in table:
+                raise UnknownDimension(name)
+            table[name]["value"] = value
+        return Params(table)
+
     def estimated(self, names: Iterable[str]) -> list[str]:
         return sorted(n for n in names if self.status(n) == "estimated")
 
