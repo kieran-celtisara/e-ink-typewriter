@@ -18,10 +18,13 @@ from .params import Params
 
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / "out"
 
-from . import coupons  # noqa: E402
+from . import bezel, coupons, lid_back, lid_centre  # noqa: E402
 
 PARTS: dict[str, Callable[[Params], cq.Workplane]] = {
     "coupon_seam": coupons.seam_coupon,
+    "lid_centre": lid_centre.build,
+    "bezel": bezel.build,
+    "lid_back": lid_back.build,
 }
 
 

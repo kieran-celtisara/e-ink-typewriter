@@ -236,3 +236,12 @@ note = "weigh the assembled base"
 value = 135.0
 status = "measured"
 note = "design choice: widest lid angle"
+[lid_depth]
+value = 150.0
+status = "measured"
+note = "design choice: lid and base front-to-back size; the base must fit inside it"
+
+[ribbon_offset_x]
+value = 0.0
+status = "estimated"
+note = "placeholder: how far the panel ribbon's centre sits from the panel's centre line, along the hinge-side edge (+ is right, seen from the front)"
