@@ -18,7 +18,11 @@ from .params import Params
 
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / "out"
 
-PARTS: dict[str, Callable[[Params], cq.Workplane]] = {}
+from . import coupons  # noqa: E402
+
+PARTS: dict[str, Callable[[Params], cq.Workplane]] = {
+    "coupon_seam": coupons.seam_coupon,
+}
 
 
 class EstimatedDimensions(Exception):
