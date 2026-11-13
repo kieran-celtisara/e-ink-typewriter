@@ -22,6 +22,8 @@ from . import bezel, coupons, lid_back, lid_centre  # noqa: E402
 
 PARTS: dict[str, Callable[[Params], cq.Workplane]] = {
     "coupon_seam": coupons.seam_coupon,
+    "coupon_panel_corner": coupons.panel_corner,
+    "coupon_hat_mount": coupons.hat_mount,
     "lid_centre": lid_centre.build,
     "bezel": bezel.build,
     "lid_back": lid_back.build,
