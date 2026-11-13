@@ -1,0 +1,277 @@
+import os
+from datetime import datetime
+
+from typewriter import config, files
+from typewriter.app import App
+from typewriter.display import ImageFileDisplay
+from typewriter.fonts import load_font
+from typewriter.keys import Char, Command
+from typewriter.layout import cursor_row_col, wrap
+
+
+class Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+
+def make_app(tmp_path, folder=None, shutdown=None):
+    folder = folder if folder is not None else tmp_path / "writing"
+    clock = Clock()
+    display = ImageFileDisplay(tmp_path / "out.png")
+    app = App(
+        folder,
+        display,
+        load_font(config.FONT_PX),
+        clock=clock,
+        now=lambda: datetime(2026, 11, 13, 14, 2),
+        shutdown=shutdown or (lambda: None),
+    )
+    return app, clock, display
+
+
+def type_text(app, text):
+    for ch in text:
+        app.handle(Char(ch))
+
+
+def boom(*args, **kwargs):
+    raise OSError(28, "No space left on device")
+
+
+def test_typing_edits_buffer_and_redraws(tmp_path):
+    app, _, display = make_app(tmp_path)
+    before = len(display.calls)
+    type_text(app, "hi")
+    assert app.buffer.text() == "hi"
+    assert len(display.calls) == before + 2
+
+
+def test_enter_and_backspace(tmp_path):
+    app, _, _ = make_app(tmp_path)
+    type_text(app, "ab")
+    app.handle(Command("enter"))
+    type_text(app, "c")
+    app.handle(Command("backspace"))
+    assert app.buffer.lines == ["ab", ""]
+
+
+def test_ctrl_s_saves(tmp_path):
+    app, _, _ = make_app(tmp_path)
+    type_text(app, "hello")
+    app.handle(Command("save"))
+    assert app.path.read_text() == "hello"
+    assert app.buffer.dirty is False
+    assert app.status.startswith("saved")
+
+
+def test_explicit_save_keeps_previous_version_as_bak(tmp_path):
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "note.md").write_text("old")
+    app, _, _ = make_app(tmp_path, folder)
+    type_text(app, " new")
+    app.handle(Command("save"))
+    assert (folder / "note.md").read_text() == "old new"
+    assert (folder / "note.md.bak").read_text() == "old"
+
+
+def test_tick_autosaves_after_idle_and_keeps_bak(tmp_path):
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "note.md").write_text("old")
+    app, clock, _ = make_app(tmp_path, folder)
+    type_text(app, " new")
+    app.tick()
+    assert (folder / "note.md").read_text() == "old"
+    clock.t += 3.0
+    app.tick()
+    assert (folder / "note.md").read_text() == "old new"
+    assert (folder / "note.md.bak").read_text() == "old"
+    type_text(app, "!")
+    clock.t += 3.0
+    app.tick()
+    assert (folder / "note.md").read_text() == "old new!"
+    assert (folder / "note.md.bak").read_text() == "old"
+
+
+def test_save_failure_keeps_dirty_and_shows_error(tmp_path, monkeypatch):
+    app, _, _ = make_app(tmp_path)
+    type_text(app, "x")
+    monkeypatch.setattr(files, "save_atomic", boom)
+    assert app.save() is False
+    assert app.buffer.dirty is True
+    assert "save failed" in app.status.lower()
+    assert "saved" not in app.status.lower()
+
+
+def test_autosave_failure_retries_after_idle_not_every_tick(tmp_path, monkeypatch):
+    app, clock, _ = make_app(tmp_path)
+    calls = []
+
+    def counting_boom(*args, **kwargs):
+        calls.append(1)
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(files, "save_atomic", counting_boom)
+    type_text(app, "x")
+    clock.t = 3.0
+    app.tick()
+    assert len(calls) == 1
+    clock.t = 3.5
+    app.tick()
+    assert len(calls) == 1
+    clock.t = 6.1
+    app.tick()
+    assert len(calls) == 2
+    assert app.buffer.dirty is True
+
+
+def test_first_launch_missing_folder(tmp_path):
+    folder = tmp_path / "does" / "not" / "exist"
+    app, _, _ = make_app(tmp_path, folder)
+    assert folder.is_dir()
+    assert app.buffer.text() == ""
+    assert files.list_files(folder) == []
+    app.handle(Command("open"))
+    assert app.screen == "open"
+    app.handle(Command("enter"))
+    assert app.screen == "edit"
+    app.handle(Command("open"))
+    app.handle(Command("escape"))
+    assert app.screen == "edit"
+
+
+def test_startup_opens_most_recent_file_with_cursor_at_end(tmp_path):
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    old = folder / "old.md"
+    new = folder / "new.md"
+    old.write_text("OLD")
+    new.write_text("one\ntwo")
+    os.utime(old, (1000, 1000))
+    os.utime(new, (2000, 2000))
+    app, _, _ = make_app(tmp_path, folder)
+    assert app.path == new
+    assert (app.buffer.row, app.buffer.col) == (1, 3)
+
+
+def test_new_file_saves_current_first(tmp_path):
+    app, _, _ = make_app(tmp_path)
+    type_text(app, "keep")
+    first = app.path
+    app.handle(Command("new"))
+    assert first.read_text() == "keep"
+    assert app.buffer.text() == ""
+    assert app.path != first
+    assert app.path.name.startswith("2026-11-13-1402")
+
+
+def test_new_file_blocked_when_save_fails(tmp_path, monkeypatch):
+    app, _, _ = make_app(tmp_path)
+    type_text(app, "x")
+    first = app.path
+    monkeypatch.setattr(files, "save_atomic", boom)
+    app.handle(Command("new"))
+    assert app.buffer.text() == "x"
+    assert app.path == first
+    assert "save failed" in app.status.lower()
+
+
+def test_open_screen_opens_selected_file(tmp_path):
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    a = folder / "a.md"
+    b = folder / "b.md"
+    a.write_text("A")
+    b.write_text("B")
+    os.utime(a, (1000, 1000))
+    os.utime(b, (2000, 2000))
+    app, _, _ = make_app(tmp_path, folder)
+    assert app.path == b
+    app.handle(Command("open"))
+    app.handle(Command("down"))
+    app.handle(Command("enter"))
+    assert app.screen == "edit"
+    assert app.path == a
+    assert app.buffer.text() == "A"
+
+
+def test_quit_menu_shutdown_flushes_and_calls_shutdown(tmp_path):
+    shown_at_shutdown = []
+    holder = {}
+
+    def fake_shutdown():
+        shown_at_shutdown.append(len(holder["display"].calls))
+
+    app, _, display = make_app(tmp_path, shutdown=fake_shutdown)
+    holder["display"] = display
+    type_text(app, "bye")
+    app.handle(Command("quit"))
+    assert app.screen == "quit"
+    app.handle(Command("down"))
+    before = len(display.calls)
+    app.handle(Command("enter"))
+    assert app.path.read_text() == "bye"
+    assert app.screen == "bye"
+    assert len(shown_at_shutdown) == 1
+    assert shown_at_shutdown[0] > before
+
+
+def test_shutdown_blocked_when_save_fails(tmp_path, monkeypatch):
+    calls = []
+    app, _, _ = make_app(tmp_path, shutdown=lambda: calls.append(1))
+    type_text(app, "x")
+    monkeypatch.setattr(files, "save_atomic", boom)
+    app.handle(Command("quit"))
+    app.handle(Command("down"))
+    app.handle(Command("enter"))
+    assert calls == []
+    assert "save failed" in app.status.lower()
+
+
+def test_quit_menu_back_and_escape_return_to_edit(tmp_path):
+    app, _, _ = make_app(tmp_path)
+    app.handle(Command("quit"))
+    app.handle(Command("enter"))
+    assert app.screen == "edit"
+    app.handle(Command("quit"))
+    app.handle(Command("escape"))
+    assert app.screen == "edit"
+
+
+def test_crlf_file_keeps_crlf_through_app(tmp_path):
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "w.md").write_bytes(b"a\r\nb\r\n")
+    app, _, _ = make_app(tmp_path, folder)
+    type_text(app, "x")
+    app.handle(Command("save"))
+    assert (folder / "w.md").read_bytes() == b"a\r\nb\r\nx"
+
+
+def test_up_down_move_by_screen_row_in_wrapped_paragraph(tmp_path):
+    app, _, _ = make_app(tmp_path)
+    type_text(app, "word " * 40)
+    rows = wrap(app.buffer.lines, app.geom.cols)
+    idx, col_in_row = cursor_row_col(rows, 0, app.buffer.col)
+    assert idx > 1
+    app.handle(Command("up"))
+    assert app.buffer.row == 0
+    assert app.buffer.col == rows[idx - 1].start + col_in_row
+    app.handle(Command("down"))
+    assert app.buffer.col == rows[idx].start + col_in_row
+
+
+def test_pageup_pagedown_move_a_screenful(tmp_path):
+    app, _, _ = make_app(tmp_path)
+    for i in range(60):
+        type_text(app, f"line {i}")
+        app.handle(Command("enter"))
+    app.buffer.row, app.buffer.col = 0, 0
+    app.handle(Command("pagedown"))
+    assert app.buffer.row == app.geom.rows
+    app.handle(Command("pageup"))
+    assert app.buffer.row == 0

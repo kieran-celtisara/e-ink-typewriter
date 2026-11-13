@@ -1,0 +1,247 @@
+import time
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+
+from typewriter import files, power
+from typewriter.autosave import AutosavePolicy
+from typewriter.buffer import TextBuffer
+from typewriter.display import Display
+from typewriter.keys import Char, Command, Event
+from typewriter.layout import cursor_row_col, scroll_top, wrap
+from typewriter.modes import Mode, mode_for_path
+from typewriter.render import ScreenState, render_screen, text_geometry
+
+_QUIT_ITEMS = ["Back", "Shut down"]
+_MOVES = {"left", "right", "home", "end"}
+
+
+class App:
+    """The editor: screens (edit, open, quit, bye), saving and autosave."""
+
+    def __init__(
+        self,
+        folder: Path,
+        display: Display,
+        font,
+        clock: Callable[[], float] = time.monotonic,
+        now: Callable[[], datetime] = datetime.now,
+        shutdown: Callable[[], None] = power.safe_shutdown,
+    ) -> None:
+        self.folder = Path(folder)
+        self.display = display
+        self.font = font
+        self.clock = clock
+        self.now = now
+        self._shutdown = shutdown
+        self.geom = text_geometry(display.size, font)
+        self.policy = AutosavePolicy()
+        self.screen = "edit"
+        self.status = ""
+        self.buffer = TextBuffer()
+        self.path = self.folder
+        self.mode: Mode = mode_for_path(self.path)
+        self.eol = "\n"
+        self._needs_backup = False
+        self._top = 0
+        self._menu_index = 0
+        self._menu_top = 0
+        self._files: list[Path] = []
+
+        self.folder.mkdir(parents=True, exist_ok=True)
+        existing = files.list_files(self.folder)
+        if existing:
+            self.open_file(existing[0])
+        else:
+            self.new_file()
+        self._render()
+
+    # ---- files ----
+
+    def save(self) -> bool:
+        return self._write()
+
+    def _write(self) -> bool:
+        try:
+            if self._needs_backup:
+                files.snapshot_backup(self.path)
+                self._needs_backup = False
+            files.save_atomic(self.path, self.buffer.text(), self.eol)
+        except OSError as exc:
+            self.status = f"Save failed: {exc.strerror or exc}"
+            return False
+        self.buffer.mark_clean()
+        self.policy.note_saved(self.clock())
+        self.status = f"saved {self.now():%H:%M}"
+        return True
+
+    def _flush_before_switch(self) -> bool:
+        return not self.buffer.dirty or self.save()
+
+    def open_file(self, path: Path) -> None:
+        if not self._flush_before_switch():
+            return
+        loaded = files.load(path)
+        self.buffer = TextBuffer.from_text(loaded.text)
+        self.buffer.row = len(self.buffer.lines) - 1
+        self.buffer.col = len(self.buffer.lines[-1])
+        self.eol = loaded.eol
+        self.path = path
+        self.mode = mode_for_path(path)
+        self.policy = AutosavePolicy()
+        self._needs_backup = True
+        self._top = 0
+        self.status = ""
+        self.screen = "edit"
+
+    def new_file(self) -> None:
+        if not self._flush_before_switch():
+            return
+        self.buffer = TextBuffer()
+        self.path = files.new_file_path(self.folder, self.now())
+        self.mode = mode_for_path(self.path)
+        self.eol = "\n"
+        self.policy = AutosavePolicy()
+        self._needs_backup = False
+        self._top = 0
+        self.status = ""
+        self.screen = "edit"
+
+    # ---- events ----
+
+    def handle(self, event: Event) -> None:
+        if self.screen == "edit":
+            self._handle_edit(event)
+        elif self.screen == "open":
+            self._handle_open(event)
+        elif self.screen == "quit":
+            self._handle_quit(event)
+        self._render()
+
+    def tick(self) -> None:
+        if self.screen == "bye" or not self.buffer.dirty:
+            return
+        now = self.clock()
+        if not self.policy.should_save(now):
+            return
+        if not self._write():
+            self.policy.note_saved(now)
+            self.policy.note_edit(now)
+        if self.screen == "edit":
+            self._render()
+
+    def _handle_edit(self, event: Event) -> None:
+        if isinstance(event, Char):
+            self.buffer.insert(event.text)
+            self.policy.note_edit(self.clock())
+            return
+        assert isinstance(event, Command)
+        name = event.name
+        if name == "enter":
+            self.buffer.newline()
+            self.policy.note_edit(self.clock())
+        elif name == "backspace":
+            self.buffer.backspace()
+            self.policy.note_edit(self.clock())
+        elif name == "delete":
+            self.buffer.delete()
+            self.policy.note_edit(self.clock())
+        elif name in _MOVES:
+            self.buffer.move(name)
+        elif name == "up":
+            self._move_rows(-1)
+        elif name == "down":
+            self._move_rows(1)
+        elif name == "pageup":
+            self._move_rows(-self.geom.rows)
+        elif name == "pagedown":
+            self._move_rows(self.geom.rows)
+        elif name == "save":
+            self.save()
+        elif name == "open":
+            self._files = files.list_files(self.folder)
+            self._menu_index = 0
+            self._menu_top = 0
+            self.screen = "open"
+        elif name == "new":
+            self.new_file()
+        elif name == "quit":
+            self._menu_index = 0
+            self.screen = "quit"
+
+    def _move_rows(self, delta: int) -> None:
+        """Move the cursor by screen rows, so Up/Down work inside long paragraphs."""
+        lines = self.buffer.lines
+        rows = wrap(lines, self.geom.cols)
+        idx, col_in_row = cursor_row_col(rows, self.buffer.row, self.buffer.col)
+        target = min(max(idx + delta, 0), len(rows) - 1)
+        if target == idx:
+            return
+        row = rows[target]
+        width = row.end - row.start
+        max_col = width if row.end == len(lines[row.line]) else width - 1
+        self.buffer.row = row.line
+        self.buffer.col = row.start + min(col_in_row, max(max_col, 0))
+
+    def _handle_open(self, event: Event) -> None:
+        if not isinstance(event, Command):
+            return
+        if event.name == "escape":
+            self.screen = "edit"
+        elif event.name == "up":
+            self._menu_index = max(0, self._menu_index - 1)
+        elif event.name == "down":
+            self._menu_index = min(max(len(self._files) - 1, 0), self._menu_index + 1)
+        elif event.name == "enter":
+            if self._files:
+                self.open_file(self._files[self._menu_index])
+            if self.screen == "open" and not self._files:
+                self.screen = "edit"
+
+    def _handle_quit(self, event: Event) -> None:
+        if not isinstance(event, Command):
+            return
+        if event.name == "escape":
+            self.screen = "edit"
+        elif event.name == "up":
+            self._menu_index = max(0, self._menu_index - 1)
+        elif event.name == "down":
+            self._menu_index = min(len(_QUIT_ITEMS) - 1, self._menu_index + 1)
+        elif event.name == "enter":
+            if _QUIT_ITEMS[self._menu_index] == "Back":
+                self.screen = "edit"
+            elif self._flush_before_switch():
+                self.screen = "bye"
+                self._render()
+                self._shutdown()
+
+    # ---- drawing ----
+
+    def _render(self) -> None:
+        self.display.show(render_screen(self._screen_state(), self.display.size, self.font))
+
+    def _screen_state(self) -> ScreenState:
+        words = self.buffer.word_count()
+        if self.screen == "open":
+            names = [p.name for p in self._files] or ["No files"]
+            self._menu_top = scroll_top(self._menu_top, self._menu_index, self.geom.rows)
+            visible = names[self._menu_top : self._menu_top + self.geom.rows]
+            highlight = self._menu_index - self._menu_top if self._files else None
+            return ScreenState("Open file", "", [(n, False) for n in visible], None, highlight, words, self.status)
+        if self.screen == "quit":
+            return ScreenState("Quit", "", [(n, False) for n in _QUIT_ITEMS], None, self._menu_index, words, self.status)
+        if self.screen == "bye":
+            return ScreenState("Shut down", "", [("Safe to unplug", True)], None, None, words, self.status)
+        rows = wrap(self.buffer.lines, self.geom.cols)
+        cursor_row, cursor_col = cursor_row_col(rows, self.buffer.row, self.buffer.col)
+        self._top = scroll_top(self._top, cursor_row, self.geom.rows)
+        visible = rows[self._top : self._top + self.geom.rows]
+        lines = self.buffer.lines
+        view = [
+            (lines[r.line][r.start : r.end], self.mode.style_line(lines[r.line]).bold)
+            for r in visible
+        ]
+        return ScreenState(
+            self.path.name, self.mode.name, view,
+            (cursor_row - self._top, cursor_col), None, words, self.status,
+        )

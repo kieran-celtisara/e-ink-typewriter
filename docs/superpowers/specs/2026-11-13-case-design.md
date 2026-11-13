@@ -63,7 +63,7 @@ Kieran's decisions are marked. The rest are my calls and can be changed.
 - **Folding clamshell** (Kieran).
 - **Printed on an Ender 3** (Kieran).
 - **Screen centred in the lid, no small display** (Kieran).
-- **Lid in three pieces** (Kieran accepted "for now"): a centre piece 220 mm wide and two side wings of about 53 mm each. The panel, Pi, driver HAT and adapter all mount in the centre piece, so no seam passes behind anything fragile.
+- **Lid in three pieces** (Kieran accepted "for now"): a centre piece about 200 mm wide and two side wings of about 63 mm each (the sketch shown to Kieran said 220 and 53; narrowed after review, see below). The panel, Pi, driver HAT and adapter all mount in the centre piece, so no seam passes behind anything fragile.
 - **Base in two halves**, seam down the middle (Kieran accepted "for now"). The keyboard plate and PCB screw into both halves and bridge the seam.
 - **Plain look** (Kieran: it is a prototype). Flat faces, simple chamfers, whatever prints cleanly.
 
@@ -74,7 +74,7 @@ Lid (seen from the front, open)
 │        │  │  screen  │  │        │
 │        │  └──────────┘  │        │
 └────────┴────────────────┴────────┘
-   ~53        220 mm         ~53
+   ~63       ~200 mm         ~63
 ══ hinge ══ cable barrel ══ hinge ══
 ┌─────────────────┬────────────────┐
 │ battery, charger, Pico, switch   │  rear bay
@@ -114,12 +114,20 @@ Base (seen from above), seam in the middle
 - All dimensions live in one parameters file. Every value is tagged **measured** or **estimated**. Final pieces are not exported for printing while any value they depend on is still estimated.
 - **Test coupons before full prints:** small pieces that prove one fit each, in this order: panel pocket corner and bezel ledge, a seam joint, a hinge mount, a strip of the keyboard mount with two switches, the battery pocket.
 
+## Calls added after the builder review (my calls, change any of them)
+- **Keyboard parts as they arrive:** the Rev.7 PCB is bought on its own, assembled, from Elecrow. The Pico is a separate board joined to the PCB by about 22 short wires (per the Rev.7 build guide), so it sits loose in the rear bay on its own small mount, with its USB port facing the hinge.
+- **Hinge mounts are separate bolt-on carriers.** The lid centre piece and the base halves get a flat, generously sized mounting land with a grid of insert holes at each hinge position. A small printed carrier adapts the real hinge to that land. Choosing or changing the hinge then means reprinting two small carriers, not a main piece.
+- **Centre lid piece is about 200 mm wide, not 220**, to leave room for the bed's unusable edge and a skirt. The wings grow to about 63 mm each. The hinges stay at the seams.
+- **Keycap clearance:** design for OEM-profile keycaps, the tallest common profile, and keep the clearance as one parameter. Cherry or lower profiles then fit too. Very tall sculpted sets (SA, MT3) are out. The base's side walls provide the clearance; the lid's inner face stays flat.
+- **Lid thickness and weight:** no hard limit for the prototype. The stack may come out over 20 mm; accept it. After the lid is assembled, check that the open device does not tip backwards at 135 degrees. The battery sits at the very rear of the base as ballast. If it still tips, the fallback is to reduce the opening angle with a hinge stop, not to redesign the lid.
+- **Cable barrel is printed in two halves** that screw together around the cable, so no plug has to pass through a bore. Cutting and splicing the USB cable, and soldering the 5 V and ground pair to the Pi, are acceptable.
+
 ## Parts still to buy
 | Part | Qty | Notes |
 |---|---|---|
 | Micro Journal Rev.7 68-key keyboard PCB | 1 | Order assembled (Elecrow). Hot-swap sockets. |
 | Raspberry Pi Pico | 1 | Keyboard controller |
-| Keycaps, MX | 1 set | Must include the spacebar size the PCB takes (research doc says 6.25u; confirm on the PCB) |
+| Keycaps, MX | 1 set | OEM or Cherry profile (not SA or MT3). Must include the spacebar size the PCB takes (research doc says 6.25u; confirm on the PCB) |
 | Spacebar stabilizer | 1 | Costar style, same size as the spacebar |
 | Protected 18650 pack, 1S2P | 1 | Reputable brand, built-in protection board |
 | Charger + 5 V boost module | 1 | At least 2 A charge, 2.4 A out |
@@ -142,7 +150,7 @@ Still outstanding from before: the replacement 6" e-Paper Adapter (B).
 1. Buy the keyboard PCB, Pico, battery, charger and calipers. Measure everything that has arrived and record it in the parameters file.
 2. Model the lid centre piece and bezel first (all its parts are already owned), print its coupons, then the piece.
 3. Model the base around the measured keyboard PCB and power parts. Print coupons, then the halves.
-4. Weigh the assembled lid, choose and buy hinges, model the hinge mounts and wings from the real hinge.
+4. Weigh the assembled lid, choose and buy hinges, model the bolt-on hinge carriers from the real hinge, and print the wings.
 5. Assemble and wire. Check 5 V with a multimeter before connecting the Pi.
 
 ## Success for the prototype
