@@ -106,3 +106,54 @@ def test_a_long_network_name_stays_inside_the_top_right_area():
     left, top, right, bottom = geom.top_rect
     box = ImageChops.difference(plain, long).getbbox()
     assert left <= box[0] and box[2] <= right
+
+
+def test_the_top_bar_shows_the_sync_text():
+    font = load_font(config.FONT_PX)
+    geom = text_geometry(SIZE, font)
+    a = render_screen(state(wifi="wifi Home", sync="sync 14:02"), SIZE, font)
+    b = render_screen(state(wifi="wifi Home", sync="sync off"), SIZE, font)
+    box = ImageChops.difference(a, b).getbbox()
+    left, top, right, bottom = geom.top_rect
+    assert box is not None and left <= box[0] and box[2] <= right and top <= box[1] and box[3] <= bottom
+
+
+def test_there_is_no_battery_placeholder():
+    font = load_font(config.FONT_PX)
+    geom = text_geometry(SIZE, font)
+    with_wifi = render_screen(state(wifi="wifi -", sync=""), SIZE, font)
+    without = render_screen(state(wifi="", sync=""), SIZE, font)
+    box = ImageChops.difference(with_wifi, without).getbbox()
+    assert box[2] - box[0] <= 6 * geom.cell_w
+
+
+def test_the_mode_name_is_in_the_bottom_bar_middle():
+    font = load_font(config.FONT_PX)
+    geom = text_geometry(SIZE, font)
+    with_mode = render_screen(state(mode_name="NOTES"), SIZE, font)
+    without = render_screen(state(mode_name=""), SIZE, font)
+    left, top, right, bottom = ImageChops.difference(with_mode, without).getbbox()
+    assert geom.bottom_rect[1] <= top and bottom <= geom.bottom_rect[3]
+    assert abs((left + right) / 2 - SIZE[0] / 2) <= 20
+
+
+def test_a_long_title_and_network_name_do_not_overlap_the_top_right_area():
+    font = load_font(config.FONT_PX)
+    geom = text_geometry(SIZE, font)
+    short = render_screen(state(title="a.md", wifi="wifi x", sync="sync off"), SIZE, font)
+    long = render_screen(state(title="t" * 80, wifi="wifi x", sync="sync off"), SIZE, font)
+    box = ImageChops.difference(short, long).getbbox()
+    assert box[2] <= geom.top_rect[0]
+    wide = render_screen(state(wifi="wifi " + "N" * 60, sync="sync 14:02"), SIZE, font)
+    plain = render_screen(state(wifi="wifi", sync="sync 14:02"), SIZE, font)
+    box = ImageChops.difference(wide, plain).getbbox()
+    assert box[0] >= geom.top_rect[0]
+
+
+def test_status_text_is_visible_while_the_cursor_is_showing():
+    font = load_font(config.FONT_PX)
+    geom = text_geometry(SIZE, font)
+    shown = render_screen(state(status="saved 14:02", cursor=(0, 5)), SIZE, font)
+    left, top, right, bottom = geom.bottom_rect
+    status_area = shown.crop((SIZE[0] // 2 + 100, top, right, bottom))
+    assert ink_box(status_area) is not None

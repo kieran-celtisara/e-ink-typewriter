@@ -9,8 +9,8 @@ from typewriter.display import Rect
 _MARGIN = 60
 _EDGE = 20
 _GAP = 16
-_BATTERY = "  bat -"
-_RIGHT_CHARS = 20  # width of the top-right status area, in characters
+_RIGHT_CHARS = 26  # width of the top-right status area (WiFi and sync), in characters
+_WIFI_CHARS = 12
 
 
 @dataclass
@@ -23,6 +23,7 @@ class ScreenState:
     words: int
     status: str
     wifi: str = "wifi -"
+    sync: str = ""
 
 
 @dataclass(frozen=True)
@@ -105,10 +106,8 @@ def render_screen(state: ScreenState, size: tuple[int, int], font) -> Image.Imag
 
     top_y = _EDGE
     bottom_y = height - _EDGE - geom.cell_h
-    put(_MARGIN, top_y, _fit(state.title, geom.cols // 2))
-    mode_text = _clean(state.mode_name)
-    put((width - len(mode_text) * geom.cell_w) // 2, top_y, mode_text)
-    right_text = _fit(state.wifi, _RIGHT_CHARS - len(_BATTERY)) + _BATTERY
+    put(_MARGIN, top_y, _fit(state.title, geom.cols - _RIGHT_CHARS - 2))
+    right_text = _fit(state.wifi, _WIFI_CHARS) + (f"  {_clean(state.sync)}" if state.sync else "")
     put(width - _MARGIN - len(right_text) * geom.cell_w, top_y, right_text)
     draw.line([(_MARGIN, top_y + geom.cell_h + 4), (width - _MARGIN, top_y + geom.cell_h + 4)], fill=0, width=2)
     draw.line([(_MARGIN, bottom_y - 8), (width - _MARGIN, bottom_y - 8)], fill=0, width=2)
@@ -130,10 +129,12 @@ def render_screen(state: ScreenState, size: tuple[int, int], font) -> Image.Imag
             # narrower than the whole-pixel cell used for the row grid.
             x = geom.text_left + round(font.getlength(shown[:col]))
             under = shown[col : col + 1] or "M"
-            width = max(1, round(font.getlength(under)))
-            draw.rectangle([x, bottom - 5, x + width, bottom - 2], fill=0)
+            cursor_w = max(1, round(font.getlength(under)))
+            draw.rectangle([x, bottom - 5, x + cursor_w, bottom - 2], fill=0)
 
     put(_MARGIN, bottom_y, f"{state.words} words")
+    mode_text = _clean(state.mode_name)
+    put((width - len(mode_text) * geom.cell_w) // 2, bottom_y, mode_text)
     status = _fit(state.status, geom.cols // 2)
     put(width - _MARGIN - len(status) * geom.cell_w, bottom_y, status)
     return img
