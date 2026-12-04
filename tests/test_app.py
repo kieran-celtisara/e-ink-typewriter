@@ -763,3 +763,142 @@ def test_a_failed_scan_shows_why_instead_of_an_empty_list(tmp_path):
     app.handle(Command("wifi"))
     settle(app, lambda: not app._wifi_scanning)
     assert "Not authorized" in app._screen_state().rows[0][0]
+
+
+# ---- Drive sync ----
+
+from typewriter.sync import SyncResult
+
+
+class FakeRunner:
+    def __init__(self, label="sync off"):
+        self.label = label
+        self.saved = 0
+        self.requested = 0
+        self.ticks = []
+        self.result = None
+
+    def note_saved(self):
+        self.saved += 1
+
+    def request_now(self):
+        self.requested += 1
+
+    def tick(self, now, wifi_connected):
+        self.ticks.append(wifi_connected)
+        result, self.result = self.result, None
+        return result
+
+
+def sync_app(tmp_path, runner, wifi="wifi Home"):
+    folder = tmp_path / "writing"
+    clock = Clock()
+    display = ImageFileDisplay(tmp_path / "out.png")
+    app = App(folder, display, load_font(config.FONT_PX), clock=clock,
+              now=lambda: datetime(2026, 11, 13, 14, 2), shutdown=lambda: None,
+              wifi_label=lambda: wifi, sync=runner)
+    return app, clock, display
+
+
+def test_ctrl_y_requests_a_sync_and_shows_status(tmp_path):
+    runner = FakeRunner()
+    app, _, _ = sync_app(tmp_path, runner)
+    app.handle(Command("sync"))
+    assert runner.requested == 1
+    assert app.status == "syncing..."
+
+
+def test_ctrl_y_without_sync_says_not_available(tmp_path):
+    app, _, _ = sync_app(tmp_path, None)
+    app.handle(Command("sync"))
+    assert "not available" in app.status
+
+
+def test_saving_tells_the_runner(tmp_path):
+    runner = FakeRunner()
+    app, _, _ = sync_app(tmp_path, runner)
+    type_text(app, "hi")
+    app.handle(Command("save"))
+    assert runner.saved == 1
+
+
+def test_tick_passes_the_wifi_state_to_the_runner(tmp_path):
+    for label, expected in [("wifi Home", True), ("wifi off", False), ("wifi n/a", False),
+                            ("wifi ...", False), ("wifi -", False)]:
+        runner = FakeRunner()
+        app, _, _ = sync_app(tmp_path / label.replace(" ", "_").replace("/", "_"), runner, wifi=label)
+        app.tick()
+        assert runner.ticks == [expected], label
+
+
+def test_sync_label_appears_in_the_top_bar_state(tmp_path):
+    app, _, _ = sync_app(tmp_path, FakeRunner("sync 14:02"))
+    assert app._screen_state().sync == "sync 14:02"
+
+
+def test_a_changed_sync_label_redraws_the_top_right_rect(tmp_path):
+    runner = FakeRunner("sync off")
+    app, clock, display = sync_app(tmp_path, runner)
+    before = len(display.calls)
+    runner.label = "sync 14:02"
+    clock.t += 0.5
+    app.tick()
+    assert display.calls[before:] == [(app.geom.top_rect, RefreshMode.FAST)]
+
+
+def _drive_changes_the_file(app, text):
+    app.path.write_text(text)
+    os.utime(app.path, ns=(app.path.stat().st_atime_ns, app.path.stat().st_mtime_ns + 5_000_000_000))
+
+
+def test_a_clean_open_file_reloads_when_drive_changed_it(tmp_path):
+    runner = FakeRunner()
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "w.md").write_text("old")
+    app, clock, _ = sync_app(tmp_path, runner)
+    assert app.buffer.text() == "old"
+    _drive_changes_the_file(app, "from drive")
+    runner.result = SyncResult("ok", "")
+    clock.t += 0.5
+    app.tick()
+    assert app.buffer.text() == "from drive"
+    assert app.status == "updated from Drive"
+
+
+def test_a_dirty_buffer_is_left_alone_when_drive_changed_the_file(tmp_path):
+    runner = FakeRunner()
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "w.md").write_text("old")
+    app, clock, _ = sync_app(tmp_path, runner)
+    app.buffer.insert("mine")
+    _drive_changes_the_file(app, "from drive")
+    runner.result = SyncResult("ok", "")
+    clock.t += 0.5
+    app.tick()
+    assert "mine" in app.buffer.text()
+    assert app.status == "changed on Drive"
+
+
+def test_our_own_save_is_not_mistaken_for_a_drive_change(tmp_path):
+    runner = FakeRunner()
+    app, clock, _ = sync_app(tmp_path, runner)
+    type_text(app, "hi")
+    app.handle(Command("save"))
+    runner.result = SyncResult("ok", "")
+    clock.t += 0.5
+    app.tick()
+    assert app.status != "updated from Drive" and app.status != "changed on Drive"
+
+
+def test_the_runner_is_not_ticked_once_shutdown_has_begun(tmp_path):
+    runner = FakeRunner()
+    app, _, _ = sync_app(tmp_path, runner)
+    app.handle(Command("quit"))
+    app.handle(Command("down"))
+    app.handle(Command("enter"))
+    assert app.screen == "bye"
+    count = len(runner.ticks)
+    app.tick()
+    assert len(runner.ticks) == count

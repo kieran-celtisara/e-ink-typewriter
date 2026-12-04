@@ -106,3 +106,10 @@ def test_ctrl_w_is_the_wifi_command():
     decoder.feed("KEY_LEFTCTRL", 1)
     assert decoder.feed("KEY_W", 1) == [Command("wifi")]
     assert decode_terminal(b"\x17") == [Command("wifi")]
+
+
+def test_ctrl_y_is_the_sync_command():
+    decoder = KeyDecoder()
+    decoder.feed("KEY_LEFTCTRL", 1)
+    assert decoder.feed("KEY_Y", 1) == [Command("sync")]
+    assert decode_terminal(b"\x19") == [Command("sync")]

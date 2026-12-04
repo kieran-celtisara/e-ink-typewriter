@@ -8,6 +8,7 @@ from typewriter.app import App
 from typewriter.display import Display, ImageFileDisplay
 from typewriter.fonts import load_font
 from typewriter.splash import load_splash
+from typewriter.sync import Syncer, SyncRunner
 from typewriter.wifi import Wifi, WifiMonitor
 
 
@@ -76,6 +77,7 @@ def main(argv: list[str] | None = None, events: Iterable | None = None) -> int:
     app = App(
         args.dir, display, load_font(config.FONT_PX), shutdown=shutdown, splash=splash,
         wifi_label=wifi_label, wifi=Wifi() if monitor else None,
+        sync=SyncRunner(Syncer(args.dir)) if monitor else None,
     )
     source = events if events is not None else _make_events(args)
     previous = _catch_stop_signals()
