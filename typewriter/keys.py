@@ -14,7 +14,7 @@ class Command:
 Event = Char | Command
 
 COMMANDS = {
-    "save", "open", "new", "quit", "enter", "backspace", "delete",
+    "save", "open", "new", "quit", "wifi", "enter", "backspace", "delete",
     "left", "right", "up", "down", "home", "end", "pageup", "pagedown",
     "escape",
 }
@@ -27,6 +27,7 @@ _CTRL_COMMANDS = {
     "KEY_O": "open",
     "KEY_N": "new",
     "KEY_Q": "quit",
+    "KEY_W": "wifi",
 }
 
 _COMMAND_KEYS = {

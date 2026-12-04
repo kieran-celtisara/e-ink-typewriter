@@ -621,3 +621,136 @@ def test_no_redraw_when_wifi_is_unchanged(tmp_path):
     clock.t += 0.5
     app.tick()
     assert len(display.calls) == before
+
+
+# ---- WiFi menu ----
+
+import threading
+import time
+
+from typewriter.wifi import Network
+
+
+class FakeWifi:
+    def __init__(self, networks, ok=True, gate=None):
+        self.networks, self.ok, self.gate = networks, ok, gate
+        self.connected = []
+
+    def scan(self):
+        return self.networks
+
+    def connect(self, ssid, password):
+        if self.gate:
+            self.gate.wait(2)
+        self.connected.append((ssid, password))
+        return self.ok, (f"connected {ssid}" if self.ok else "wifi failed: nope")
+
+
+def wifi_menu_app(tmp_path, wifi):
+    folder = tmp_path / "writing"
+    clock = Clock()
+    display = ImageFileDisplay(tmp_path / "out.png")
+    app = App(folder, display, load_font(config.FONT_PX), clock=clock,
+              now=lambda: datetime(2026, 11, 13, 14, 2), shutdown=lambda: None, wifi=wifi)
+    return app, clock, display
+
+
+def settle(app, until):
+    deadline = time.time() + 2
+    while not until() and time.time() < deadline:
+        app.tick()
+        time.sleep(0.005)
+    assert until()
+
+
+NETS = [Network("Home", 80, True), Network("Cafe", 40, False)]
+
+
+def test_ctrl_w_opens_the_network_list_and_scans(tmp_path):
+    app, _, _ = wifi_menu_app(tmp_path, FakeWifi(NETS))
+    app.handle(Command("wifi"))
+    assert app.screen == "wifi"
+    settle(app, lambda: [r[0] for r in app._screen_state().rows] == ["Home", "Cafe (open)"])
+
+
+def test_picking_a_secured_network_asks_for_a_password_masked_with_stars(tmp_path):
+    app, _, _ = wifi_menu_app(tmp_path, FakeWifi(NETS))
+    app.handle(Command("wifi"))
+    settle(app, lambda: app._screen_state().rows[0][0] == "Home")
+    app.handle(Command("enter"))
+    assert app.screen == "wifi_password"
+    type_text(app, "abc")
+    texts = [r[0] for r in app._screen_state().rows]
+    assert "***" in texts
+    assert all("abc" not in t for t in texts)
+
+
+def test_open_networks_connect_without_a_password(tmp_path):
+    wifi = FakeWifi(NETS)
+    app, _, _ = wifi_menu_app(tmp_path, wifi)
+    app.handle(Command("wifi"))
+    settle(app, lambda: app._screen_state().rows[0][0] == "Home")
+    app.handle(Command("down"))
+    app.handle(Command("enter"))
+    settle(app, lambda: app.screen == "edit")
+    assert wifi.connected == [("Cafe", None)]
+
+
+def test_a_successful_connect_returns_to_the_editor_with_a_status(tmp_path):
+    wifi = FakeWifi(NETS)
+    app, _, _ = wifi_menu_app(tmp_path, wifi)
+    app.handle(Command("wifi"))
+    settle(app, lambda: app._screen_state().rows[0][0] == "Home")
+    app.handle(Command("enter"))
+    type_text(app, "secret")
+    app.handle(Command("enter"))
+    settle(app, lambda: app.screen == "edit")
+    assert wifi.connected == [("Home", "secret")]
+    assert app.status == "connected Home"
+
+
+def test_a_failed_connect_shows_wifi_failed_and_keeps_the_buffer(tmp_path):
+    app, _, _ = wifi_menu_app(tmp_path, FakeWifi(NETS, ok=False))
+    type_text(app, "draft")
+    app.handle(Command("wifi"))
+    settle(app, lambda: app._screen_state().rows[0][0] == "Home")
+    app.handle(Command("enter"))
+    type_text(app, "pw")
+    app.handle(Command("enter"))
+    settle(app, lambda: app.screen == "edit")
+    assert app.status.startswith("wifi failed")
+    assert app.buffer.text() == "draft"
+
+
+def test_escape_leaves_the_wifi_screen_and_a_late_result_is_ignored_safely(tmp_path):
+    gate = threading.Event()
+    app, _, _ = wifi_menu_app(tmp_path, FakeWifi(NETS, gate=gate))
+    app.handle(Command("wifi"))
+    settle(app, lambda: app._screen_state().rows[0][0] == "Home")
+    app.handle(Command("enter"))
+    type_text(app, "pw")
+    app.handle(Command("enter"))
+    assert app.screen == "wifi_connecting"
+    app.handle(Command("escape"))
+    assert app.screen == "edit"
+    gate.set()
+    time.sleep(0.1)
+    app.tick()
+    assert app.screen == "edit"
+    assert app.status == ""
+
+
+def test_wifi_screens_never_lose_unsaved_text(tmp_path):
+    app, clock, _ = wifi_menu_app(tmp_path, FakeWifi(NETS))
+    type_text(app, "precious")
+    app.handle(Command("wifi"))
+    clock.t += config.AUTOSAVE_MAX_S + 1
+    app.tick()
+    assert app.path.read_text() == "precious"
+
+
+def test_no_wifi_object_means_ctrl_w_shows_wifi_not_available(tmp_path):
+    app, _, _ = wifi_menu_app(tmp_path, None)
+    app.handle(Command("wifi"))
+    assert app.screen == "edit"
+    assert "not available" in app.status

@@ -1,4 +1,6 @@
 import dataclasses
+import queue
+import threading
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -15,6 +17,7 @@ from typewriter.layout import cursor_row_col, scroll_top, wrap
 from typewriter.modes import Mode, mode_for_path
 from typewriter.refresh import RefreshPlanner, changed_rects
 from typewriter.render import ScreenState, render_screen, text_geometry
+from typewriter.wifi import Network, Wifi
 
 _QUIT_ITEMS = ["Back", "Shut down"]
 _MOVES = {"left", "right", "home", "end"}
@@ -33,6 +36,7 @@ class App:
         shutdown: Callable[[], None] = power.safe_shutdown,
         splash: list[Image.Image] | None = None,
         wifi_label: Callable[[], str] = lambda: "wifi -",
+        wifi: Wifi | None = None,
     ) -> None:
         self.folder = Path(folder)
         self.display = display
@@ -59,6 +63,13 @@ class App:
         self._shown_screen = ""
         self._shown_top = 0
         self._render_pending = False
+        self._wifi = wifi
+        self._wifi_networks: list[Network] = []
+        self._wifi_scanning = False
+        self._wifi_ssid = ""
+        self._wifi_password = ""
+        self._wifi_epoch = 0  # bumped when the user leaves, so a late scan or connect result is dropped
+        self._wifi_results: queue.Queue = queue.Queue()
         self._splash: list[Image.Image] = []
         self._splash_index = 0
         self._splash_at = 0.0
@@ -151,6 +162,8 @@ class App:
             self._handle_open(event)
         elif self.screen == "quit":
             self._handle_quit(event)
+        elif self.screen in ("wifi", "wifi_password", "wifi_connecting"):
+            self._handle_wifi(event)
         if render:
             self._render_pending = False
             self._render()
@@ -166,6 +179,7 @@ class App:
     def tick(self) -> None:
         if self.screen == "bye":
             return
+        self._drain_wifi()
         saved = self._autosave()
         if self.screen == "splash":
             self._advance_splash()
@@ -253,6 +267,8 @@ class App:
         elif name == "quit":
             self._menu_index = 0
             self.screen = "quit"
+        elif name == "wifi":
+            self._open_wifi()
 
     def _move_rows(self, delta: int) -> None:
         """Move the cursor by screen rows, so Up/Down work inside long paragraphs."""
@@ -282,6 +298,91 @@ class App:
                 self.open_file(self._files[self._menu_index])
             if self.screen == "open" and not self._files:
                 self.screen = "edit"
+
+    # ---- WiFi ----
+
+    def _open_wifi(self) -> None:
+        if self._wifi is None:
+            self.status = "WiFi not available"
+            return
+        self._wifi_epoch += 1
+        self._wifi_networks, self._wifi_scanning = [], True
+        self._menu_index = self._menu_top = 0
+        self.screen = "wifi"
+        self._run_in_background(self._wifi_epoch, "scan", self._wifi.scan)
+
+    def _run_in_background(self, epoch: int, kind: str, work: Callable) -> None:
+        def target() -> None:
+            try:
+                result = work()
+            except Exception as exc:
+                result = [] if kind == "scan" else (False, f"wifi failed: {type(exc).__name__}")
+            self._wifi_results.put((kind, epoch, result))
+
+        threading.Thread(target=target, daemon=True).start()
+
+    def _drain_wifi(self) -> None:
+        while True:
+            try:
+                kind, epoch, result = self._wifi_results.get_nowait()
+            except queue.Empty:
+                return
+            if epoch != self._wifi_epoch:
+                continue  # the user left that screen; drop the late result
+            if kind == "scan" and self.screen == "wifi":
+                self._wifi_networks, self._wifi_scanning = result, False
+                self._render()
+            elif kind == "connect" and self.screen == "wifi_connecting":
+                self.status = result[1]
+                self.screen = "edit"
+                self._render()
+
+    def _leave_wifi(self) -> None:
+        self._wifi_epoch += 1
+        self._wifi_password = ""
+        self.screen = "edit"
+
+    def _handle_wifi(self, event: Event) -> None:
+        if self.screen == "wifi_connecting":
+            if isinstance(event, Command) and event.name == "escape":
+                self._leave_wifi()
+            return
+        if self.screen == "wifi_password":
+            self._handle_wifi_password(event)
+            return
+        if not isinstance(event, Command):
+            return
+        if event.name == "escape":
+            self._leave_wifi()
+        elif event.name == "up":
+            self._menu_index = max(0, self._menu_index - 1)
+        elif event.name == "down":
+            self._menu_index = min(max(len(self._wifi_networks) - 1, 0), self._menu_index + 1)
+        elif event.name == "enter" and self._wifi_networks:
+            net = self._wifi_networks[self._menu_index]
+            self._wifi_ssid, self._wifi_password = net.ssid, ""
+            if net.secured:
+                self.screen = "wifi_password"
+            else:
+                self._connect()
+
+    def _handle_wifi_password(self, event: Event) -> None:
+        if isinstance(event, Char):
+            self._wifi_password += event.text
+        elif event.name == "backspace":
+            self._wifi_password = self._wifi_password[:-1]
+        elif event.name == "enter":
+            self._connect()
+        elif event.name == "escape":
+            self._wifi_password = ""
+            self.screen = "wifi"
+
+    def _connect(self) -> None:
+        ssid, password = self._wifi_ssid, self._wifi_password or None
+        self._wifi_password = ""
+        self.screen = "wifi_connecting"
+        assert self._wifi is not None
+        self._run_in_background(self._wifi_epoch, "connect", lambda: self._wifi.connect(ssid, password))
 
     def _handle_quit(self, event: Event) -> None:
         if not isinstance(event, Command):
@@ -340,6 +441,20 @@ class App:
             visible = names[self._menu_top : self._menu_top + self.geom.rows]
             highlight = self._menu_index - self._menu_top if self._files else None
             return ScreenState("Open file", "", [(n, False) for n in visible], None, highlight, words, self.status)
+        if self.screen == "wifi":
+            if self._wifi_scanning:
+                return ScreenState("WiFi", "", [("Scanning...", False)], None, None, words, self.status)
+            names = [n.ssid + ("" if n.secured else " (open)") for n in self._wifi_networks] or ["No networks"]
+            self._menu_top = scroll_top(self._menu_top, self._menu_index, self.geom.rows)
+            visible = names[self._menu_top : self._menu_top + self.geom.rows]
+            highlight = self._menu_index - self._menu_top if self._wifi_networks else None
+            return ScreenState("WiFi", "", [(n, False) for n in visible], None, highlight, words, self.status)
+        if self.screen == "wifi_password":
+            masked = "*" * len(self._wifi_password)
+            rows = [(f"Password for {self._wifi_ssid}", False), (masked, False)]
+            return ScreenState("WiFi", "", rows, (1, len(masked)), None, words, self.status)
+        if self.screen == "wifi_connecting":
+            return ScreenState("WiFi", "", [(f"Connecting to {self._wifi_ssid}...", False)], None, None, words, self.status)
         if self.screen == "quit":
             return ScreenState("Quit", "", [(n, False) for n in _QUIT_ITEMS], None, self._menu_index, words, self.status)
         rows = wrap(self.buffer.lines, self.geom.cols)

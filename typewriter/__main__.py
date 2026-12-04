@@ -70,7 +70,10 @@ def main(argv: list[str] | None = None, events: Iterable | None = None) -> int:
     if monitor:
         monitor.start()
     wifi_label = (lambda: monitor.label) if monitor else (lambda: "wifi -")
-    app = App(args.dir, display, load_font(config.FONT_PX), shutdown=shutdown, splash=splash, wifi_label=wifi_label)
+    app = App(
+        args.dir, display, load_font(config.FONT_PX), shutdown=shutdown, splash=splash,
+        wifi_label=wifi_label, wifi=Wifi() if monitor else None,
+    )
     source = events if events is not None else _make_events(args)
     previous = _catch_stop_signals()
     try:
