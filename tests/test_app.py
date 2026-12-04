@@ -1,6 +1,8 @@
 import os
 from datetime import datetime
 
+from PIL import Image, ImageDraw
+
 from typewriter import config, files
 from typewriter.app import App
 from typewriter.display import ImageFileDisplay, RefreshMode
@@ -17,7 +19,7 @@ class Clock:
         return self.t
 
 
-def make_app(tmp_path, folder=None, shutdown=None):
+def make_app(tmp_path, folder=None, shutdown=None, splash=None):
     folder = folder if folder is not None else tmp_path / "writing"
     clock = Clock()
     display = ImageFileDisplay(tmp_path / "out.png")
@@ -28,6 +30,7 @@ def make_app(tmp_path, folder=None, shutdown=None):
         clock=clock,
         now=lambda: datetime(2026, 11, 13, 14, 2),
         shutdown=shutdown or (lambda: None),
+        splash=splash,
     )
     return app, clock, display
 
@@ -460,3 +463,303 @@ def test_deferred_events_render_once_on_flush(tmp_path):
     assert len(display.calls) == before + 2
     app.flush()
     assert len(display.calls) == before + 2
+
+
+def test_the_screen_is_cleaned_after_typing_stops(tmp_path):
+    app, clock, display = make_app(tmp_path)
+    type_text(app, "hi")
+    clock.t += 5.0
+    app.tick()
+    assert display.calls[-1] == (None, RefreshMode.FULL)
+    count = len(display.calls)
+    clock.t += 5.0
+    app.tick()
+    assert len(display.calls) == count
+
+
+def test_no_idle_clean_on_the_quit_screen(tmp_path):
+    app, clock, display = make_app(tmp_path)
+    type_text(app, "hi")
+    app.handle(Command("quit"))
+    count = len(display.calls)
+    clock.t += 5.0
+    app.tick()
+    assert len(display.calls) == count
+
+
+def _shutdown_app(tmp_path, blank, log):
+    app, _, display = make_app(tmp_path, shutdown=lambda: log.append("halt"))
+    display.blank = blank
+    real_write = app._write
+
+    def write():
+        log.append("save")
+        return real_write()
+
+    app._write = write
+    type_text(app, "bye")
+    app.handle(Command("quit"))
+    app.handle(Command("down"))
+    return app
+
+
+def test_shutdown_saves_blanks_then_halts_in_that_order(tmp_path):
+    log = []
+    app = _shutdown_app(tmp_path, lambda: log.append("blank"), log)
+    app.handle(Command("enter"))
+    assert log == ["save", "blank", "halt"]
+    assert app.path.read_text() == "bye"
+
+
+def test_shutdown_still_halts_when_blank_raises(tmp_path):
+    log = []
+
+    def blank():
+        raise OSError("panel gone")
+
+    app = _shutdown_app(tmp_path, blank, log)
+    app.handle(Command("enter"))
+    assert log == ["save", "halt"]
+
+
+def test_shutdown_still_halts_when_blank_hangs(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setattr(config, "BLANK_TIMEOUT_S", 0.05)
+    log = []
+    app = _shutdown_app(tmp_path, lambda: time.sleep(1.0), log)
+    app.handle(Command("enter"))
+    assert log == ["save", "halt"]
+
+
+def test_failed_halt_returns_to_the_editor_with_an_error(tmp_path):
+    app, _, display = make_app(tmp_path, shutdown=lambda: (_ for _ in ()).throw(RuntimeError("no sudo")))
+    app.handle(Command("quit"))
+    app.handle(Command("down"))
+    app.handle(Command("enter"))
+    assert app.screen == "edit"
+    assert "Shutdown failed" in app.status
+    assert display.calls[-1] == (None, RefreshMode.FULL)
+
+
+def splash_frames(n=3):
+    frames = []
+    for i in range(n):
+        image = Image.new("L", config.SCREEN_SIZE, 255)
+        ImageDraw.Draw(image).rectangle([100 + 200 * i, 100, 180 + 200 * i, 180], fill=0)
+        frames.append(image)
+    return frames
+
+
+def test_splash_shows_frames_in_order_then_the_editor(tmp_path):
+    app, clock, display = make_app(tmp_path, splash=splash_frames(3))
+    assert app.screen == "splash"
+    assert display.calls == [(None, RefreshMode.FULL)]
+    for _ in range(2):
+        clock.t += config.SPLASH_FRAME_S + 0.01
+        app.tick()
+    assert [mode for _, mode in display.calls] == [RefreshMode.FULL, RefreshMode.FAST, RefreshMode.FAST]
+    assert app.screen == "splash"
+    clock.t += config.SPLASH_HOLD_S + 0.01
+    app.tick()
+    assert app.screen == "edit"
+    assert display.calls[-1] == (None, RefreshMode.FULL)
+
+
+def test_a_key_during_the_splash_skips_it_and_is_not_typed(tmp_path):
+    app, _, display = make_app(tmp_path, splash=splash_frames())
+    app.handle(Char("x"))
+    assert app.screen == "edit"
+    assert app.buffer.text() == ""
+    assert display.calls[-1] == (None, RefreshMode.FULL)
+
+
+def test_the_second_key_is_typed(tmp_path):
+    app, _, _ = make_app(tmp_path, splash=splash_frames())
+    app.handle(Char("x"))
+    app.handle(Char("y"))
+    assert app.buffer.text() == "y"
+
+
+def test_autosave_keeps_running_during_the_splash(tmp_path):
+    app, clock, _ = make_app(tmp_path, splash=splash_frames())
+    app.buffer.insert("kept")
+    app.policy.note_edit(clock())
+    clock.t += config.AUTOSAVE_MAX_S + 1
+    app.tick()
+    assert app.path.read_text() == "kept"
+
+
+def wifi_app(tmp_path, label):
+    folder = tmp_path / "writing"
+    clock = Clock()
+    display = ImageFileDisplay(tmp_path / "out.png")
+    app = App(
+        folder, display, load_font(config.FONT_PX), clock=clock,
+        now=lambda: datetime(2026, 11, 13, 14, 2), shutdown=lambda: None,
+        wifi_label=lambda: label["text"],
+    )
+    return app, clock, display
+
+
+def test_wifi_change_while_typing_is_a_fast_update_of_the_top_rect(tmp_path):
+    label = {"text": "wifi off"}
+    app, clock, display = wifi_app(tmp_path, label)
+    type_text(app, "hi")
+    before = len(display.calls)
+    label["text"] = "wifi Home"
+    clock.t += 0.5
+    app.tick()
+    assert display.calls[before:] == [(app.geom.top_rect, RefreshMode.FAST)]
+
+
+def test_no_redraw_when_wifi_is_unchanged(tmp_path):
+    label = {"text": "wifi off"}
+    app, clock, display = wifi_app(tmp_path, label)
+    type_text(app, "hi")
+    before = len(display.calls)
+    clock.t += 0.5
+    app.tick()
+    assert len(display.calls) == before
+
+
+# ---- WiFi menu ----
+
+import threading
+import time
+
+from typewriter.wifi import Network
+
+
+class FakeWifi:
+    def __init__(self, networks, ok=True, gate=None):
+        self.networks, self.ok, self.gate = networks, ok, gate
+        self.connected = []
+
+    def scan(self):
+        return self.networks
+
+    def connect(self, ssid, password):
+        if self.gate:
+            self.gate.wait(2)
+        self.connected.append((ssid, password))
+        return self.ok, (f"connected {ssid}" if self.ok else "wifi failed: nope")
+
+
+def wifi_menu_app(tmp_path, wifi):
+    folder = tmp_path / "writing"
+    clock = Clock()
+    display = ImageFileDisplay(tmp_path / "out.png")
+    app = App(folder, display, load_font(config.FONT_PX), clock=clock,
+              now=lambda: datetime(2026, 11, 13, 14, 2), shutdown=lambda: None, wifi=wifi)
+    return app, clock, display
+
+
+def settle(app, until):
+    deadline = time.time() + 2
+    while not until() and time.time() < deadline:
+        app.tick()
+        time.sleep(0.005)
+    assert until()
+
+
+NETS = [Network("Home", 80, True), Network("Cafe", 40, False)]
+
+
+def test_ctrl_w_opens_the_network_list_and_scans(tmp_path):
+    app, _, _ = wifi_menu_app(tmp_path, FakeWifi(NETS))
+    app.handle(Command("wifi"))
+    assert app.screen == "wifi"
+    settle(app, lambda: [r[0] for r in app._screen_state().rows] == ["Home", "Cafe (open)"])
+
+
+def test_picking_a_secured_network_asks_for_a_password_masked_with_stars(tmp_path):
+    app, _, _ = wifi_menu_app(tmp_path, FakeWifi(NETS))
+    app.handle(Command("wifi"))
+    settle(app, lambda: app._screen_state().rows[0][0] == "Home")
+    app.handle(Command("enter"))
+    assert app.screen == "wifi_password"
+    type_text(app, "abc")
+    texts = [r[0] for r in app._screen_state().rows]
+    assert "***" in texts
+    assert all("abc" not in t for t in texts)
+
+
+def test_open_networks_connect_without_a_password(tmp_path):
+    wifi = FakeWifi(NETS)
+    app, _, _ = wifi_menu_app(tmp_path, wifi)
+    app.handle(Command("wifi"))
+    settle(app, lambda: app._screen_state().rows[0][0] == "Home")
+    app.handle(Command("down"))
+    app.handle(Command("enter"))
+    settle(app, lambda: app.screen == "edit")
+    assert wifi.connected == [("Cafe", None)]
+
+
+def test_a_successful_connect_returns_to_the_editor_with_a_status(tmp_path):
+    wifi = FakeWifi(NETS)
+    app, _, _ = wifi_menu_app(tmp_path, wifi)
+    app.handle(Command("wifi"))
+    settle(app, lambda: app._screen_state().rows[0][0] == "Home")
+    app.handle(Command("enter"))
+    type_text(app, "secret")
+    app.handle(Command("enter"))
+    settle(app, lambda: app.screen == "edit")
+    assert wifi.connected == [("Home", "secret")]
+    assert app.status == "connected Home"
+
+
+def test_a_failed_connect_shows_wifi_failed_and_keeps_the_buffer(tmp_path):
+    app, _, _ = wifi_menu_app(tmp_path, FakeWifi(NETS, ok=False))
+    type_text(app, "draft")
+    app.handle(Command("wifi"))
+    settle(app, lambda: app._screen_state().rows[0][0] == "Home")
+    app.handle(Command("enter"))
+    type_text(app, "pw")
+    app.handle(Command("enter"))
+    settle(app, lambda: app.screen == "edit")
+    assert app.status.startswith("wifi failed")
+    assert app.buffer.text() == "draft"
+
+
+def test_escape_leaves_the_wifi_screen_and_a_late_result_is_ignored_safely(tmp_path):
+    gate = threading.Event()
+    app, _, _ = wifi_menu_app(tmp_path, FakeWifi(NETS, gate=gate))
+    app.handle(Command("wifi"))
+    settle(app, lambda: app._screen_state().rows[0][0] == "Home")
+    app.handle(Command("enter"))
+    type_text(app, "pw")
+    app.handle(Command("enter"))
+    assert app.screen == "wifi_connecting"
+    app.handle(Command("escape"))
+    assert app.screen == "edit"
+    gate.set()
+    time.sleep(0.1)
+    app.tick()
+    assert app.screen == "edit"
+    assert app.status == ""
+
+
+def test_wifi_screens_never_lose_unsaved_text(tmp_path):
+    app, clock, _ = wifi_menu_app(tmp_path, FakeWifi(NETS))
+    type_text(app, "precious")
+    app.handle(Command("wifi"))
+    clock.t += config.AUTOSAVE_MAX_S + 1
+    app.tick()
+    assert app.path.read_text() == "precious"
+
+
+def test_no_wifi_object_means_ctrl_w_shows_wifi_not_available(tmp_path):
+    app, _, _ = wifi_menu_app(tmp_path, None)
+    app.handle(Command("wifi"))
+    assert app.screen == "edit"
+    assert "not available" in app.status
+
+
+def test_a_failed_scan_shows_why_instead_of_an_empty_list(tmp_path):
+    wifi = FakeWifi([])
+    wifi.last_error = "Not authorized to control networking."
+    app, _, _ = wifi_menu_app(tmp_path, wifi)
+    app.handle(Command("wifi"))
+    settle(app, lambda: not app._wifi_scanning)
+    assert "Not authorized" in app._screen_state().rows[0][0]

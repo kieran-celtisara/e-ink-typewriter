@@ -99,3 +99,10 @@ def test_decode_terminal():
         Command("new"),
         Command("quit"),
     ]
+
+
+def test_ctrl_w_is_the_wifi_command():
+    decoder = KeyDecoder()
+    decoder.feed("KEY_LEFTCTRL", 1)
+    assert decoder.feed("KEY_W", 1) == [Command("wifi")]
+    assert decode_terminal(b"\x17") == [Command("wifi")]

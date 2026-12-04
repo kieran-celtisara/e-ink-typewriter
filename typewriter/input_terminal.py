@@ -11,6 +11,7 @@ _CTRL_BYTES = {
     0x0F: "open",
     0x0E: "new",
     0x11: "quit",
+    0x17: "wifi",
 }
 
 _CSI_FINAL = {

@@ -134,3 +134,13 @@ def test_regions_snap_outward_to_the_panels_alignment(rect, expected):
 def test_a_region_entirely_off_screen_is_refused():
     with pytest.raises(ValueError):
         align_region((2000, 0, 2100, 50), (1448, 1072))
+
+
+def test_blank_clears_to_white_then_sleeps():
+    epd = FakeEPD()
+    display = IT8951Display(vcom=-2.81, epd=epd)
+    display.blank()
+    (load,) = epd.calls("load")
+    assert load[1] == bytes([255]) * (1448 * 1072)
+    assert epd.calls("display") == [("display", (0, 0), (1448, 1072), GC16)]
+    assert epd.log.index(epd.calls("display")[0]) < epd.log.index(("sleep",))

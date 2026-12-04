@@ -85,3 +85,24 @@ def test_cursor_sits_right_after_the_last_character():
     text_box = ink_box(plain.crop((0, top, SIZE[0], bottom)))
     assert cursor_box is not None
     assert abs(cursor_box[0] - text_box[2]) <= 8
+
+
+def test_the_top_bar_shows_the_wifi_label():
+    font = load_font(config.FONT_PX)
+    geom = text_geometry(SIZE, font)
+    home = render_screen(state(wifi="wifi Home"), SIZE, font)
+    off = render_screen(state(wifi="wifi off"), SIZE, font)
+    assert differs(home, off)
+    box = ImageChops.difference(home, off).getbbox()
+    left, top, right, bottom = geom.top_rect
+    assert left <= box[0] and box[2] <= right and top <= box[1] and box[3] <= bottom
+
+
+def test_a_long_network_name_stays_inside_the_top_right_area():
+    font = load_font(config.FONT_PX)
+    geom = text_geometry(SIZE, font)
+    plain = render_screen(state(wifi="wifi"), SIZE, font)
+    long = render_screen(state(wifi="wifi " + "N" * 60), SIZE, font)
+    left, top, right, bottom = geom.top_rect
+    box = ImageChops.difference(plain, long).getbbox()
+    assert left <= box[0] and box[2] <= right

@@ -9,7 +9,8 @@ from typewriter.display import Rect
 _MARGIN = 60
 _EDGE = 20
 _GAP = 16
-_PLACEHOLDER = "wifi -  bat -"
+_BATTERY = "  bat -"
+_RIGHT_CHARS = 20  # width of the top-right status area, in characters
 
 
 @dataclass
@@ -21,6 +22,7 @@ class ScreenState:
     highlight: int | None
     words: int
     status: str
+    wifi: str = "wifi -"
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,7 @@ class Geometry:
     text_top: int
     text_left: int
     bottom_rect: Rect  # the word count and status line
+    top_rect: Rect  # the WiFi and battery area at the top right
 
     def row_rect(self, visible_row: int) -> Rect:
         top = self.text_top + visible_row * self.cell_h
@@ -61,6 +64,7 @@ def text_geometry(size: tuple[int, int], font) -> Geometry:
         text_top=text_top,
         text_left=_MARGIN,
         bottom_rect=(_MARGIN, bottom_bar_top, width - _MARGIN, bottom_bar_top + cell_h),
+        top_rect=(width - _MARGIN - _RIGHT_CHARS * cell_w, _EDGE, width - _MARGIN, _EDGE + cell_h),
     )
 
 
@@ -104,8 +108,8 @@ def render_screen(state: ScreenState, size: tuple[int, int], font) -> Image.Imag
     put(_MARGIN, top_y, _fit(state.title, geom.cols // 2))
     mode_text = _clean(state.mode_name)
     put((width - len(mode_text) * geom.cell_w) // 2, top_y, mode_text)
-    right_x = width - _MARGIN - len(_PLACEHOLDER) * geom.cell_w
-    put(right_x, top_y, _PLACEHOLDER)
+    right_text = _fit(state.wifi, _RIGHT_CHARS - len(_BATTERY)) + _BATTERY
+    put(width - _MARGIN - len(right_text) * geom.cell_w, top_y, right_text)
     draw.line([(_MARGIN, top_y + geom.cell_h + 4), (width - _MARGIN, top_y + geom.cell_h + 4)], fill=0, width=2)
     draw.line([(_MARGIN, bottom_y - 8), (width - _MARGIN, bottom_y - 8)], fill=0, width=2)
 

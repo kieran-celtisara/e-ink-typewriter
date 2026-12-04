@@ -25,6 +25,8 @@ class Display(Protocol):
         mode: RefreshMode = RefreshMode.FULL,
     ) -> None: ...
 
+    def blank(self) -> None: ...
+
     def close(self) -> None: ...
 
 
@@ -46,6 +48,9 @@ class ImageFileDisplay:
     ) -> None:
         image.convert("L").save(self.path)
         self.calls.append((dirty, mode))
+
+    def blank(self) -> None:
+        self.show(Image.new("L", self.size, 255))
 
     def close(self) -> None:
         pass

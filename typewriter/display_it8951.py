@@ -64,6 +64,11 @@ class IT8951Display:
         self._epd.load_img_area(data, xy=(left, top), dims=(right - left, bottom - top))
         self._epd.display_area((left, top), (right - left, bottom - top), hardware_mode)
 
+    def blank(self) -> None:
+        """Wipe the panel to white, then let the controller sleep (the image stays without power)."""
+        self.show(Image.new("L", self.size, 255), None, RefreshMode.FULL)
+        self.close()
+
     def close(self) -> None:
         if self._asleep:
             return
