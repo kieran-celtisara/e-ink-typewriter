@@ -1,3 +1,4 @@
+import dataclasses
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -31,6 +32,7 @@ class App:
         now: Callable[[], datetime] = datetime.now,
         shutdown: Callable[[], None] = power.safe_shutdown,
         splash: list[Image.Image] | None = None,
+        wifi_label: Callable[[], str] = lambda: "wifi -",
     ) -> None:
         self.folder = Path(folder)
         self.display = display
@@ -38,6 +40,7 @@ class App:
         self.clock = clock
         self.now = now
         self._shutdown = shutdown
+        self._wifi_label = wifi_label
         self.geom = text_geometry(display.size, font)
         self.policy = AutosavePolicy()
         self.screen = "edit"
@@ -171,7 +174,7 @@ class App:
             return
         if self._planner.idle_clean_due(self.clock(), config.REFRESH_IDLE_CLEAN_S):
             self._render(force_full=True)
-        elif saved:
+        elif saved or (self._shown is not None and self._wifi_label() != self._shown.wifi):
             self._render()
 
     def _autosave(self) -> bool:
@@ -327,6 +330,9 @@ class App:
                 break
 
     def _screen_state(self) -> ScreenState:
+        return dataclasses.replace(self._build_state(), wifi=self._wifi_label())
+
+    def _build_state(self) -> ScreenState:
         words = self.buffer.word_count()
         if self.screen == "open":
             names = [p.name for p in self._files] or ["No files"]

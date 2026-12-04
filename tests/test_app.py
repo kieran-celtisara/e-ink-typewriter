@@ -588,3 +588,36 @@ def test_autosave_keeps_running_during_the_splash(tmp_path):
     clock.t += config.AUTOSAVE_MAX_S + 1
     app.tick()
     assert app.path.read_text() == "kept"
+
+
+def wifi_app(tmp_path, label):
+    folder = tmp_path / "writing"
+    clock = Clock()
+    display = ImageFileDisplay(tmp_path / "out.png")
+    app = App(
+        folder, display, load_font(config.FONT_PX), clock=clock,
+        now=lambda: datetime(2026, 11, 13, 14, 2), shutdown=lambda: None,
+        wifi_label=lambda: label["text"],
+    )
+    return app, clock, display
+
+
+def test_wifi_change_while_typing_is_a_fast_update_of_the_top_rect(tmp_path):
+    label = {"text": "wifi off"}
+    app, clock, display = wifi_app(tmp_path, label)
+    type_text(app, "hi")
+    before = len(display.calls)
+    label["text"] = "wifi Home"
+    clock.t += 0.5
+    app.tick()
+    assert display.calls[before:] == [(app.geom.top_rect, RefreshMode.FAST)]
+
+
+def test_no_redraw_when_wifi_is_unchanged(tmp_path):
+    label = {"text": "wifi off"}
+    app, clock, display = wifi_app(tmp_path, label)
+    type_text(app, "hi")
+    before = len(display.calls)
+    clock.t += 0.5
+    app.tick()
+    assert len(display.calls) == before

@@ -162,3 +162,9 @@ def test_a_full_refresh_clears_the_idle_clean_need():
     planner.plan(1.0, (0, 0, 32, 4), False, False)
     planner.plan(2.0, None, False, True)
     assert not planner.idle_clean_due(50.0, 4.0)
+
+
+def test_a_wifi_change_redraws_only_the_top_right_rect():
+    a = state(["Hello"], (0, 5))
+    b = ScreenState(a.title, a.mode_name, a.rows, a.cursor, a.highlight, a.words, a.status, "wifi Home")
+    assert changed_rects(a, b, GEOM) == [GEOM.top_rect]

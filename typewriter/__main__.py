@@ -8,6 +8,7 @@ from typewriter.app import App
 from typewriter.display import Display, ImageFileDisplay
 from typewriter.fonts import load_font
 from typewriter.splash import load_splash
+from typewriter.wifi import Wifi, WifiMonitor
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -65,7 +66,11 @@ def main(argv: list[str] | None = None, events: Iterable | None = None) -> int:
     shutdown = power.safe_shutdown if args.input == "evdev" else (lambda: stop.append(True))
     # The splash belongs to the real device; scripted and terminal runs start straight in the editor.
     splash = load_splash(display.size, config.SPLASH_CAT, config.SPLASH_TITLE) if args.display == "it8951" else None
-    app = App(args.dir, display, load_font(config.FONT_PX), shutdown=shutdown, splash=splash)
+    monitor = WifiMonitor(Wifi(), config.WIFI_POLL_S) if args.display == "it8951" else None
+    if monitor:
+        monitor.start()
+    wifi_label = (lambda: monitor.label) if monitor else (lambda: "wifi -")
+    app = App(args.dir, display, load_font(config.FONT_PX), shutdown=shutdown, splash=splash, wifi_label=wifi_label)
     source = events if events is not None else _make_events(args)
     previous = _catch_stop_signals()
     try:
@@ -81,6 +86,8 @@ def main(argv: list[str] | None = None, events: Iterable | None = None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        if monitor:
+            monitor.stop()
         if app.buffer.dirty:
             app.save()
         display.close()

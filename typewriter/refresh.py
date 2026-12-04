@@ -15,7 +15,7 @@ def changed_rects(prev: ScreenState | None, new: ScreenState, geom: Geometry) ->
 
     Returns [] when nothing needs drawing and None when there is no earlier frame to compare with.
     The first rectangle covers every text row that changed (rows whose text or boldness differ, and the
-    rows the cursor left and reached); a second one covers the bottom bar when the word count or status changed.
+    rows the cursor left and reached); then the top-right WiFi area if it changed, and the bottom bar when the word count or status changed.
     The title bar is not compared: a different title or mode means a different screen, which the caller redraws whole.
     """
     if prev is None:
@@ -32,6 +32,8 @@ def changed_rects(prev: ScreenState | None, new: ScreenState, geom: Geometry) ->
     if rows:
         first, last = geom.row_rect(min(rows)), geom.row_rect(max(rows))
         rects.append((first[0], first[1], last[2], last[3]))
+    if prev.wifi != new.wifi:
+        rects.append(geom.top_rect)
     if (prev.words, prev.status) != (new.words, new.status):
         rects.append(geom.bottom_rect)
     return rects
