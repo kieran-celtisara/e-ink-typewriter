@@ -16,3 +16,6 @@ SPLASH_FRAME_S = 1.0  # how long each cat frame stays up
 SPLASH_HOLD_S = 2.0  # how long the last frame stays before the editor appears
 WIFI_POLL_S = 30.0  # how often the top bar asks NetworkManager for the WiFi state
 PANEL_FAST_MODE = "DU"  # the update used while typing: "DU" (cleaner) or "A2" (faster, ghosts more)
+SYNC_REMOTE = "gdrive:typewriter"  # rclone remote and folder: "typewriter" in the root of My Drive
+SYNC_MIN_GAP_S = 120.0  # at least this long between sync runs started by saving
+SYNC_POLL_S = 600.0  # while connected, sync at least this often so edits from elsewhere arrive
