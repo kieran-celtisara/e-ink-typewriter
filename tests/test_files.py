@@ -88,3 +88,32 @@ def test_new_file_path_name_and_collision(tmp_path):
     assert second.name == "2026-11-13-1402-2.md"
     second.write_text("y")
     assert new_file_path(tmp_path, now).name == "2026-11-13-1402-3.md"
+
+
+def test_move_to_trash_moves_the_file_into_a_hidden_folder_that_list_files_ignores(tmp_path):
+    note = tmp_path / "a.md"
+    note.write_text("hello")
+    dest = files.move_to_trash(note)
+    assert not note.exists()
+    assert dest.parent == tmp_path / ".trash" and dest.read_text() == "hello"
+    assert list_files(tmp_path) == []
+
+
+def test_move_to_trash_does_not_overwrite_an_existing_trash_file(tmp_path):
+    first = tmp_path / "a.md"
+    first.write_text("one")
+    files.move_to_trash(first)
+    again = tmp_path / "a.md"
+    again.write_text("two")
+    dest = files.move_to_trash(again)
+    texts = sorted(p.read_text() for p in (tmp_path / ".trash").iterdir())
+    assert texts == ["one", "two"] and dest.read_text() == "two"
+
+
+def test_move_to_trash_takes_the_backup_copy_along(tmp_path):
+    note = tmp_path / "a.md"
+    note.write_text("x")
+    (tmp_path / "a.md.bak").write_text("old")
+    files.move_to_trash(note)
+    assert not (tmp_path / "a.md.bak").exists()
+    assert any(p.read_text() == "old" for p in (tmp_path / ".trash").iterdir())

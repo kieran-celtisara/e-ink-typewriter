@@ -58,6 +58,27 @@ def snapshot_backup(path: Path) -> None:
         shutil.copyfile(path, path.with_name(path.name + ".bak"))
 
 
+def move_to_trash(path: Path) -> Path:
+    """Move a file (and its .bak copy) into <folder>/.trash/, never overwriting what is there.
+
+    The folder is hidden and excluded from Drive sync; the next sync deletes the file on Drive.
+    """
+    trash = path.parent / ".trash"
+    trash.mkdir(exist_ok=True)
+    moved = path
+    for source in (path, path.with_name(path.name + ".bak")):
+        if not source.exists():
+            continue
+        dest, n = trash / source.name, 2
+        while dest.exists():
+            dest = trash / f"{source.name}.{n}"
+            n += 1
+        shutil.move(str(source), dest)
+        if source == path:
+            moved = dest
+    return moved
+
+
 def list_files(folder: Path) -> list[Path]:
     if not folder.is_dir():
         return []

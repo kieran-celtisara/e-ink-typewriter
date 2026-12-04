@@ -113,3 +113,10 @@ def test_ctrl_y_is_the_sync_command():
     decoder.feed("KEY_LEFTCTRL", 1)
     assert decoder.feed("KEY_Y", 1) == [Command("sync")]
     assert decode_terminal(b"\x19") == [Command("sync")]
+
+
+def test_ctrl_d_is_the_trash_command():
+    decoder = KeyDecoder()
+    decoder.feed("KEY_LEFTCTRL", 1)
+    assert decoder.feed("KEY_D", 1) == [Command("trash")]
+    assert decode_terminal(b"\x04") == [Command("trash")]

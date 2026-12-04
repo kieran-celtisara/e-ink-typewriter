@@ -68,6 +68,7 @@ class App:
         self._shown_top = 0
         self._render_pending = False
         self._wifi = wifi
+        self._delete_target: Path | None = None
         self._wifi_networks: list[Network] = []
         self._wifi_scanning = False
         self._wifi_ssid = ""
@@ -180,6 +181,8 @@ class App:
             self._handle_quit(event)
         elif self.screen in ("wifi", "wifi_password", "wifi_connecting"):
             self._handle_wifi(event)
+        elif self.screen == "confirm_delete":
+            self._handle_confirm_delete(event)
         if render:
             self._render_pending = False
             self._render()
@@ -338,6 +341,9 @@ class App:
             self._menu_index = max(0, self._menu_index - 1)
         elif event.name == "down":
             self._menu_index = min(max(len(self._files) - 1, 0), self._menu_index + 1)
+        elif event.name == "trash" and self._files:
+            self._delete_target = self._files[self._menu_index]
+            self.screen = "confirm_delete"
         elif event.name == "enter":
             if self._files:
                 self.open_file(self._files[self._menu_index])
@@ -429,6 +435,29 @@ class App:
         assert self._wifi is not None
         self._run_in_background(self._wifi_epoch, "connect", lambda: self._wifi.connect(ssid, password))
 
+    def _handle_confirm_delete(self, event: Event) -> None:
+        if not isinstance(event, Command):
+            return
+        if event.name == "escape":
+            self.screen = "open"
+        elif event.name == "enter":
+            self._delete_file(self._delete_target)
+
+    def _delete_file(self, target: Path | None) -> None:
+        self.screen = "open"
+        if target is None:
+            return
+        if target == self.path and not self._flush_before_switch():
+            return  # the unsaved text could not be written, so keep the file
+        files.move_to_trash(target)
+        if target == self.path:
+            remaining = files.list_files(self.folder)
+            if not (remaining and self.open_file(remaining[0])):
+                self.new_file()
+            self.screen = "open"
+        self._files = files.list_files(self.folder)
+        self._menu_index = min(self._menu_index, max(len(self._files) - 1, 0))
+
     def _handle_quit(self, event: Event) -> None:
         if not isinstance(event, Command):
             return
@@ -506,6 +535,10 @@ class App:
             return ScreenState("WiFi", "", rows, (1, len(masked)), None, words, self.status)
         if self.screen == "wifi_connecting":
             return ScreenState("WiFi", "", [(f"Connecting to {self._wifi_ssid}...", False)], None, None, words, self.status)
+        if self.screen == "confirm_delete":
+            name = self._delete_target.name if self._delete_target else ""
+            rows = [(name, True), ("Enter = delete, Esc = cancel", False)]
+            return ScreenState("Delete", "", rows, None, None, words, self.status)
         if self.screen == "quit":
             return ScreenState("Quit", "", [(n, False) for n in _QUIT_ITEMS], None, self._menu_index, words, self.status)
         rows = wrap(self.buffer.lines, self.geom.cols)

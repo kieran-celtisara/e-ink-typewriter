@@ -13,6 +13,7 @@ _CTRL_BYTES = {
     0x11: "quit",
     0x17: "wifi",
     0x19: "sync",
+    0x04: "trash",
 }
 
 _CSI_FINAL = {

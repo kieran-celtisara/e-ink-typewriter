@@ -902,3 +902,88 @@ def test_the_runner_is_not_ticked_once_shutdown_has_begun(tmp_path):
     count = len(runner.ticks)
     app.tick()
     assert len(runner.ticks) == count
+
+
+# ---- delete from the Open screen ----
+
+
+def folder_with(tmp_path, **named):
+    folder = tmp_path / "writing"
+    folder.mkdir(exist_ok=True)
+    for i, (name, text) in enumerate(named.items()):
+        p = folder / name
+        p.write_text(text)
+        os.utime(p, (1000 + i, 1000 + i))
+    return folder
+
+
+def open_screen(app):
+    app.handle(Command("open"))
+    assert app.screen == "open"
+
+
+def test_ctrl_d_on_the_open_screen_asks_before_deleting(tmp_path):
+    folder = folder_with(tmp_path, **{"a.md": "A", "b.md": "B"})
+    app, _, _ = make_app(tmp_path, folder)
+    open_screen(app)
+    app.handle(Command("trash"))
+    assert app.screen == "confirm_delete"
+    assert (folder / "b.md").exists() and (folder / "a.md").exists()
+    assert "b.md" in [r[0] for r in app._screen_state().rows]
+
+
+def test_escape_cancels_the_delete(tmp_path):
+    folder = folder_with(tmp_path, **{"a.md": "A"})
+    app, _, _ = make_app(tmp_path, folder)
+    open_screen(app)
+    app.handle(Command("trash"))
+    app.handle(Command("escape"))
+    assert app.screen == "open" and (folder / "a.md").exists()
+
+
+def test_enter_deletes_and_returns_to_the_open_list(tmp_path):
+    folder = folder_with(tmp_path, **{"a.md": "A", "b.md": "B"})
+    app, _, _ = make_app(tmp_path, folder)
+    open_screen(app)
+    app.handle(Command("down"))  # a.md, the older one (not the open file)
+    app.handle(Command("trash"))
+    app.handle(Command("enter"))
+    assert app.screen == "open"
+    assert not (folder / "a.md").exists()
+    assert (folder / ".trash" / "a.md").read_text() == "A"
+    assert [p.name for p in app._files] == ["b.md"]
+
+
+def test_deleting_the_open_file_opens_the_next_one(tmp_path):
+    folder = folder_with(tmp_path, **{"a.md": "A", "b.md": "B"})
+    app, _, _ = make_app(tmp_path, folder)
+    assert app.path.name == "b.md"
+    open_screen(app)
+    app.handle(Command("trash"))
+    app.handle(Command("enter"))
+    assert not (folder / "b.md").exists()
+    assert app.path.name == "a.md" and app.buffer.text() == "A"
+
+
+def test_deleting_the_only_file_leaves_a_new_empty_file_ready_to_write(tmp_path):
+    folder = folder_with(tmp_path, **{"a.md": "A"})
+    app, _, _ = make_app(tmp_path, folder)
+    open_screen(app)
+    app.handle(Command("trash"))
+    app.handle(Command("enter"))
+    assert (folder / ".trash" / "a.md").exists()
+    assert app.path.name != "a.md" and app.buffer.text() == ""
+    app.handle(Command("escape"))
+    type_text(app, "fresh")
+    app.handle(Command("save"))
+    assert app.path.read_text() == "fresh"
+
+
+def test_unsaved_edits_are_saved_before_the_open_file_is_deleted(tmp_path):
+    folder = folder_with(tmp_path, **{"a.md": "A"})
+    app, _, _ = make_app(tmp_path, folder)
+    type_text(app, "x")
+    open_screen(app)
+    app.handle(Command("trash"))
+    app.handle(Command("enter"))
+    assert (folder / ".trash" / "a.md").read_text() == "Ax"
