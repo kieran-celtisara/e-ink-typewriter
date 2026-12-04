@@ -157,3 +157,12 @@ def test_status_text_is_visible_while_the_cursor_is_showing():
     left, top, right, bottom = geom.bottom_rect
     status_area = shown.crop((SIZE[0] // 2 + 100, top, right, bottom))
     assert ink_box(status_area) is not None
+
+
+def test_the_mode_name_makes_way_for_a_long_status_message():
+    font = load_font(config.FONT_PX)
+    geom = text_geometry(SIZE, font)
+    message = "Save failed: No space left on device"
+    a = render_screen(state(mode_name="NOTES", status=message), SIZE, font)
+    b = render_screen(state(mode_name="", status=message), SIZE, font)
+    assert not differs(a, b)

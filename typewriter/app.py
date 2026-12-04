@@ -49,6 +49,7 @@ class App:
         self._wifi_label = wifi_label
         self._sync = sync
         self._disk_mtime: int | None = None  # the open file's mtime when we last loaded or saved it
+        self._disk_text: str | None = None  # ...and its text then, to tell a real change from a touched timestamp
         self.geom = text_geometry(display.size, font)
         self.policy = AutosavePolicy()
         self.screen = "edit"
@@ -106,6 +107,7 @@ class App:
             if self._needs_backup:
                 files.snapshot_backup(self.path)
                 self._needs_backup = False
+            kept = files.preserve_copy(self.path).name if self._external_change() else None
             files.save_atomic(self.path, self.buffer.text(), self.eol)
         except OSError as exc:
             self.status = f"Save failed: {exc.strerror or exc}"
@@ -113,7 +115,10 @@ class App:
         self.buffer.mark_clean()
         self.policy.note_saved(self.clock())
         self.status = f"saved {self.now():%H:%M}"
+        if kept:
+            self.status += f", Drive copy kept as {kept}"
         self._disk_mtime = self._mtime(self.path)
+        self._disk_text = self.buffer.text()
         if self._sync is not None:
             self._sync.note_saved()
         return True
@@ -143,6 +148,7 @@ class App:
         self.eol = loaded.eol
         self.path = path
         self._disk_mtime = self._mtime(path)
+        self._disk_text = loaded.text
         self.mode = mode_for_path(path)
         self.policy = AutosavePolicy()
         self._needs_backup = True
@@ -157,6 +163,7 @@ class App:
         self.buffer = TextBuffer()
         self.path = files.new_file_path(self.folder, self.now())
         self._disk_mtime = None
+        self._disk_text = ""
         self.mode = mode_for_path(self.path)
         self.eol = "\n"
         self.policy = AutosavePolicy()
@@ -224,14 +231,29 @@ class App:
         sync = self._sync.label if self._sync is not None else ""
         return (self._wifi_label(), sync) != (self._shown.wifi, self._shown.sync)
 
+    def _external_change(self) -> bool:
+        """True when the open file's text on disk differs from what we last loaded or saved."""
+        mtime = self._mtime(self.path)
+        if mtime is None or mtime == self._disk_mtime:
+            return False
+        try:
+            return files.load(self.path).text != self._disk_text
+        except OSError:
+            return False
+
     def _after_sync(self, result: SyncResult) -> None:
         """Drive may have changed the open file: reload it if clean, otherwise warn and keep ours."""
-        if self.screen != "edit" or self._mtime(self.path) in (None, self._disk_mtime):
-            return
-        if self.buffer.dirty:
-            self.status = "changed on Drive"
-        elif self.open_file(self.path):
-            self.status = "updated from Drive"
+        if self.screen != "edit":
+            return  # the check happens again at the next save, which keeps Drive's version
+        if self._mtime(self.path) is None and self._disk_mtime is not None:
+            self.status = "Drive conflict: see the Open list"
+        elif self._external_change():
+            if self.buffer.dirty:
+                self.status = "changed on Drive"
+            elif self.open_file(self.path):
+                self.status = "updated from Drive"
+        else:
+            self._disk_mtime = self._mtime(self.path)  # only the timestamp changed
 
     def _autosave(self) -> bool:
         """Write the buffer if the policy says so; True if a save was attempted."""
@@ -450,6 +472,8 @@ class App:
         if target == self.path and not self._flush_before_switch():
             return  # the unsaved text could not be written, so keep the file
         files.move_to_trash(target)
+        if self._sync is not None:
+            self._sync.request_now(force=True)  # tell Drive soon; small folders trip the delete safety
         if target == self.path:
             remaining = files.list_files(self.folder)
             if not (remaining and self.open_file(remaining[0])):

@@ -11,6 +11,7 @@ _EDGE = 20
 _GAP = 16
 _RIGHT_CHARS = 26  # width of the top-right status area (WiFi and sync), in characters
 _WIFI_CHARS = 12
+_STATUS_BESIDE_MODE = 21  # longest status that still leaves room for the mode name
 
 
 @dataclass
@@ -134,7 +135,8 @@ def render_screen(state: ScreenState, size: tuple[int, int], font) -> Image.Imag
 
     put(_MARGIN, bottom_y, f"{state.words} words")
     mode_text = _clean(state.mode_name)
-    put((width - len(mode_text) * geom.cell_w) // 2, bottom_y, mode_text)
+    if len(state.status) <= _STATUS_BESIDE_MODE:  # a long message needs the room more than the mode name does
+        put((width - len(mode_text) * geom.cell_w) // 2, bottom_y, mode_text)
     status = _fit(state.status, geom.cols // 2)
     put(width - _MARGIN - len(status) * geom.cell_w, bottom_y, status)
     return img

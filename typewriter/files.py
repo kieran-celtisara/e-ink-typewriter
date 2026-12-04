@@ -58,6 +58,16 @@ def snapshot_backup(path: Path) -> None:
         shutil.copyfile(path, path.with_name(path.name + ".bak"))
 
 
+def preserve_copy(path: Path) -> Path:
+    """Copy a file that changed behind the app's back (for example from Drive) to a visible sibling."""
+    dest, n = path.with_name(path.name + ".drive"), 2
+    while dest.exists():
+        dest = path.with_name(f"{path.name}.drive{n}")
+        n += 1
+    shutil.copyfile(path, dest)
+    return dest
+
+
 def move_to_trash(path: Path) -> Path:
     """Move a file (and its .bak copy) into <folder>/.trash/, never overwriting what is there.
 

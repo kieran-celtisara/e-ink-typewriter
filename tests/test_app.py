@@ -781,8 +781,9 @@ class FakeRunner:
     def note_saved(self):
         self.saved += 1
 
-    def request_now(self):
+    def request_now(self, force=False):
         self.requested += 1
+        self.forced = force
 
     def tick(self, now, wifi_connected):
         self.ticks.append(wifi_connected)
@@ -987,3 +988,59 @@ def test_unsaved_edits_are_saved_before_the_open_file_is_deleted(tmp_path):
     app.handle(Command("trash"))
     app.handle(Command("enter"))
     assert (folder / ".trash" / "a.md").read_text() == "Ax"
+
+
+def test_a_save_after_drive_changed_the_file_keeps_drives_version(tmp_path):
+    runner = FakeRunner()
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "w.md").write_text("old")
+    app, _, _ = sync_app(tmp_path, runner)
+    app.buffer.insert("mine")
+    _drive_changes_the_file(app, "from drive")
+    app.handle(Command("save"))
+    assert "mine" in app.path.read_text()
+    kept = [p for p in folder.iterdir() if p.name.startswith("w.md.") and not p.name.endswith((".bak", ".tmp"))]
+    assert [p.read_text() for p in kept] == ["from drive"]
+    assert "Drive" in app.status
+
+
+def test_a_timestamp_only_change_neither_reloads_nor_warns(tmp_path):
+    runner = FakeRunner()
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "w.md").write_text("same")
+    app, clock, _ = sync_app(tmp_path, runner)
+    row, col = app.buffer.row, app.buffer.col
+    app.buffer.move("home")
+    stamp = app.path.stat().st_mtime_ns + 5_000_000_000
+    os.utime(app.path, ns=(stamp, stamp))
+    runner.result = SyncResult("ok", "")
+    clock.t += 0.5
+    app.tick()
+    assert (app.buffer.row, app.buffer.col) == (row, 0)
+    assert app.status == ""
+
+
+def test_an_open_file_renamed_away_by_sync_shows_a_conflict_status(tmp_path):
+    runner = FakeRunner()
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "w.md").write_text("old")
+    app, clock, _ = sync_app(tmp_path, runner)
+    app.path.rename(folder / "w.md.conflict1")
+    runner.result = SyncResult("conflict", "")
+    clock.t += 0.5
+    app.tick()
+    assert "conflict" in app.status.lower()
+
+
+def test_deleting_a_file_requests_a_forced_sync(tmp_path):
+    runner = FakeRunner()
+    folder = folder_with(tmp_path, **{"a.md": "A", "b.md": "B"})
+    app, _, _ = sync_app(tmp_path, runner)
+    open_screen(app)
+    app.handle(Command("down"))
+    app.handle(Command("trash"))
+    app.handle(Command("enter"))
+    assert runner.requested == 1 and runner.forced is True

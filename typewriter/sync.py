@@ -45,10 +45,10 @@ def _classify(code: int, output: str) -> SyncResult:
     first = next((line for line in output.strip().splitlines() if line.strip()), "")
     if code == 0:
         return SyncResult("conflict", first) if "conflict" in text else SyncResult("ok", "")
-    if "--resync" in text:
-        return SyncResult("setup", first)
     if any(marker in text for marker in _OFFLINE):
         return SyncResult("offline", first)
+    if "must run --resync" in text:
+        return SyncResult("setup", first)
     return SyncResult("error", first or f"rclone exited {code}")
 
 
@@ -70,7 +70,7 @@ class Syncer:
         argv = [
             "rclone", "bisync", str(self._local), self._remote,
             "--drive-skip-gdocs", "--max-delete", "25", "--conflict-suffix", "conflict",
-            "--resilient", "--recover", "--filter-from", str(self._filter), *extra,
+            "--resilient", "--recover", "--max-lock", "2m", "--filters-file", str(self._filter), *extra,
         ]
         try:
             result = self._run(argv, capture_output=True, text=True, timeout=_TIMEOUT_S)
@@ -82,12 +82,13 @@ class Syncer:
             return SyncResult("error", type(exc).__name__)
         return _classify(result.returncode, (result.stdout or "") + "\n" + (result.stderr or ""))
 
-    def sync(self) -> SyncResult:
-        return self._bisync()
+    def sync(self, force: bool = False) -> SyncResult:
+        """One sync. `force` lifts the delete safety, for the run right after the user deleted a file."""
+        return self._bisync("--force") if force else self._bisync()
 
     def init(self) -> SyncResult:
-        """The first run: merges both sides. Never run automatically."""
-        return self._bisync("--resync")
+        """The first run: merges both sides, the newer copy winning. Never run automatically."""
+        return self._bisync("--resync", "--resync-mode", "newer")
 
 
 class SyncRunner:
@@ -109,6 +110,7 @@ class SyncRunner:
         self._running = False
         self._saved = False
         self._requested = False
+        self._force = False
         self._wifi_was_up = False
         self._last_start: float | None = None
         self.label = "sync off"
@@ -116,8 +118,9 @@ class SyncRunner:
     def note_saved(self) -> None:
         self._saved = True
 
-    def request_now(self) -> None:
+    def request_now(self, force: bool = False) -> None:
         self._requested = True
+        self._force = self._force or force
 
     def tick(self, now: float, wifi_connected: bool) -> SyncResult | None:
         finished = None
@@ -146,12 +149,13 @@ class SyncRunner:
 
     def _start(self, now: float) -> None:
         self._running, self._saved, self._requested = True, False, False
+        force, self._force = self._force, False
         self._last_start = now
         self.label = "sync ..."
 
         def work() -> None:
             try:
-                result = self._syncer.sync()
+                result = self._syncer.sync(force=force)
             except Exception as exc:
                 result = SyncResult("error", type(exc).__name__)
             self._results.put(result)

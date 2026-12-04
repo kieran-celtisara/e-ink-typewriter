@@ -24,7 +24,7 @@ def test_sync_runs_bisync_with_the_agreed_flags_and_paths(tmp_path):
     syncer(run, tmp_path).sync()
     argv = run.calls[0]
     assert argv[:4] == ["rclone", "bisync", str(tmp_path / "writing"), "gdrive:typewriter"]
-    for flag in ["--drive-skip-gdocs", "--max-delete", "--conflict-suffix", "--resilient", "--recover", "--filter-from"]:
+    for flag in ["--drive-skip-gdocs", "--max-delete", "--conflict-suffix", "--resilient", "--recover", "--filters-file", "--max-lock"]:
         assert flag in argv
     assert argv[argv.index("--max-delete") + 1] == "25"
     assert argv[argv.index("--conflict-suffix") + 1] == "conflict"
@@ -110,8 +110,9 @@ class FakeSyncer:
     def __init__(self, result=SyncResult("ok", ""), delay=0.0):
         self.result, self.delay, self.runs = result, delay, 0
 
-    def sync(self):
+    def sync(self, force=False):
         self.runs += 1
+        self.last_force = force
         time.sleep(self.delay)
         return self.result
 
@@ -216,11 +217,11 @@ def test_only_one_run_at_a_time():
     class Counting(FakeSyncer):
         active = peak = 0
 
-        def sync(self):
+        def sync(self, force=False):
             Counting.active += 1
             Counting.peak = max(Counting.peak, Counting.active)
             try:
-                return super().sync()
+                return super().sync(force)
             finally:
                 Counting.active -= 1
 
@@ -244,3 +245,42 @@ def test_tick_never_blocks_while_the_syncer_is_slow():
     r.tick(0.1, True)
     assert time.time() - started < 0.1
     finish(r, 1.0)
+
+
+def test_max_lock_lets_a_stale_lock_from_a_power_cut_expire(tmp_path):
+    run = FakeRun()
+    syncer(run, tmp_path).sync()
+    argv = run.calls[0]
+    assert argv[argv.index("--max-lock") + 1] == "2m"
+
+
+def test_force_is_only_added_when_asked(tmp_path):
+    run = FakeRun()
+    syncer(run, tmp_path).sync()
+    syncer(run, tmp_path).sync(force=True)
+    assert "--force" not in run.calls[0] and "--force" in run.calls[1]
+
+
+def test_init_resolves_files_on_both_sides_by_keeping_the_newer(tmp_path):
+    run = FakeRun()
+    syncer(run, tmp_path).init()
+    argv = run.calls[0]
+    assert argv[argv.index("--resync-mode") + 1] == "newer"
+
+
+def test_a_retryable_abort_is_not_mistaken_for_a_missing_first_run(tmp_path):
+    message = "Bisync aborted. Error is retryable without --resync due to --resilient mode."
+    assert syncer(FakeRun(1, "", message), tmp_path).sync().state == "error"
+    both = message + " dial tcp: lookup googleapis.com: no such host"
+    assert syncer(FakeRun(1, "", both), tmp_path).sync().state == "offline"
+
+
+def test_a_force_request_reaches_the_syncer():
+    syncer_ = FakeSyncer()
+    r = runner(syncer_)
+    r.request_now(force=True)
+    finish(r, 0.0)
+    assert syncer_.last_force is True
+    r.request_now()
+    finish(r, 1.0)
+    assert syncer_.last_force is False
