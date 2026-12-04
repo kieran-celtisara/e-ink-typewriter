@@ -32,3 +32,16 @@ def test_install_script_is_valid_bash():
 
 def test_service_gives_up_quickly_if_the_panel_hangs_on_stop():
     assert "TimeoutStopSec=15" in (DEPLOY / "typewriter.service").read_text()
+
+
+def test_setup_guide_covers_every_step():
+    guide = (DEPLOY / "setup-drive.md").read_text()
+    for needle in ['brew install rclone', 'rclone authorize "drive"', "rclone config", "gdrive",
+                   "scope", "python -m typewriter.sync --init", "apt install rclone", "rclone version"]:
+        assert needle in guide, needle
+
+
+def test_checklist_covers_drive():
+    text = (Path(__file__).parent.parent / "docs" / "pi-acceptance-checklist.md").read_text()
+    for needle in ["sync setup", "conflict", "delete", "sync off"]:
+        assert needle in text, needle
