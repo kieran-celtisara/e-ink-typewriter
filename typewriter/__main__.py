@@ -68,10 +68,13 @@ def main(argv: list[str] | None = None, events: Iterable | None = None) -> int:
     try:
         for event in source:
             if event is not None:
-                app.handle(event)
+                app.handle(event, render=False)
+            else:
+                app.flush()  # input is idle: draw once for the whole burst
             app.tick()
             if stop:
                 break
+        app.flush()
     except KeyboardInterrupt:
         pass
     finally:

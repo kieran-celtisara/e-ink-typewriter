@@ -52,6 +52,7 @@ class App:
         self._shown: ScreenState | None = None
         self._shown_screen = ""
         self._shown_top = 0
+        self._render_pending = False
 
         self.folder.mkdir(parents=True, exist_ok=True)
         for candidate in files.list_files(self.folder):
@@ -126,14 +127,26 @@ class App:
 
     # ---- events ----
 
-    def handle(self, event: Event) -> None:
+    def handle(self, event: Event, render: bool = True) -> None:
+        """Apply one event. With render=False the redraw waits for flush(),
+        so a burst of keystrokes costs one panel update, not one each."""
         if self.screen == "edit":
             self._handle_edit(event)
         elif self.screen == "open":
             self._handle_open(event)
         elif self.screen == "quit":
             self._handle_quit(event)
-        self._render()
+        if render:
+            self._render_pending = False
+            self._render()
+        else:
+            self._render_pending = True
+
+    def flush(self) -> None:
+        """Draw whatever events handled with render=False changed."""
+        if self._render_pending:
+            self._render_pending = False
+            self._render()
 
     def tick(self) -> None:
         if self.screen == "bye" or not self.buffer.dirty:
@@ -145,6 +158,7 @@ class App:
             self.policy.note_saved(now)
             self.policy.note_edit(now)
         if self.screen == "edit":
+            self._render_pending = False
             self._render()
 
     def _handle_edit(self, event: Event) -> None:

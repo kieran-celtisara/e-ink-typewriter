@@ -80,6 +80,9 @@ def read_events(timeout: float = 0.5, evdev_module=None) -> Iterator[Event | Non
                     name = key_name(ecodes.KEY.get(raw.code))
                     if name:
                         yield from decoder.feed(name, raw.value)
+                # Nothing more waiting: tell the app now, not after the idle timeout.
+                if not select.select([device.fd], [], [], 0)[0]:
+                    yield None
             except BlockingIOError:
                 continue
             except OSError:

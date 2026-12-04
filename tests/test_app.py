@@ -447,3 +447,16 @@ def test_the_screen_is_cleaned_with_a_full_refresh_after_enough_fast_updates(tmp
     app, _, display = make_app(tmp_path)
     type_text(app, "a" * 60)
     assert display.calls.count((None, RefreshMode.FULL)) >= 2
+
+
+def test_deferred_events_render_once_on_flush(tmp_path):
+    app, _, display = make_app(tmp_path)
+    before = len(display.calls)
+    for ch in "abc":
+        app.handle(Char(ch), render=False)
+    assert len(display.calls) == before
+    app.flush()
+    # one redraw = the text row plus the word-count bar
+    assert len(display.calls) == before + 2
+    app.flush()
+    assert len(display.calls) == before + 2
