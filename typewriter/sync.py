@@ -6,8 +6,11 @@ first run apart come from rclone's documentation; confirm them against a real ru
 """
 
 import argparse
+import queue
 import subprocess
 import sys
+import threading
+from datetime import datetime
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -85,6 +88,83 @@ class Syncer:
     def init(self) -> SyncResult:
         """The first run: merges both sides. Never run automatically."""
         return self._bisync("--resync")
+
+
+class SyncRunner:
+    """Decides when to sync and runs it on a background thread so typing never waits.
+
+    The app calls `tick()` regularly; it starts a run when one is due and hands back a
+    finished result exactly once.
+    """
+
+    def __init__(
+        self,
+        syncer: Syncer,
+        min_gap_s: float = config.SYNC_MIN_GAP_S,
+        poll_s: float = config.SYNC_POLL_S,
+        now_hhmm: Callable[[], str] = lambda: f"{datetime.now():%H:%M}",
+    ) -> None:
+        self._syncer, self._min_gap, self._poll, self._now_hhmm = syncer, min_gap_s, poll_s, now_hhmm
+        self._results: queue.Queue[SyncResult] = queue.Queue()
+        self._running = False
+        self._saved = False
+        self._requested = False
+        self._wifi_was_up = False
+        self._last_start: float | None = None
+        self.label = "sync off"
+
+    def note_saved(self) -> None:
+        self._saved = True
+
+    def request_now(self) -> None:
+        self._requested = True
+
+    def tick(self, now: float, wifi_connected: bool) -> SyncResult | None:
+        finished = None
+        try:
+            finished = self._results.get_nowait()
+        except queue.Empty:
+            pass
+        if finished is not None:
+            self._running = False
+            self.label = self._label_for(finished.state)
+            if finished.state in ("offline", "error"):
+                self._saved = True  # try again once the gap has passed
+        just_connected = wifi_connected and not self._wifi_was_up
+        self._wifi_was_up = wifi_connected
+        if wifi_connected and not self._running and self._due(now, just_connected):
+            self._start(now)
+        return finished
+
+    def _due(self, now: float, just_connected: bool) -> bool:
+        if just_connected or self._requested:
+            return True
+        if self._last_start is None:
+            return self._saved
+        waited = now - self._last_start
+        return (self._saved and waited >= self._min_gap) or waited >= self._poll
+
+    def _start(self, now: float) -> None:
+        self._running, self._saved, self._requested = True, False, False
+        self._last_start = now
+        self.label = "sync ..."
+
+        def work() -> None:
+            try:
+                result = self._syncer.sync()
+            except Exception as exc:
+                result = SyncResult("error", type(exc).__name__)
+            self._results.put(result)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _label_for(self, state: str) -> str:
+        return {
+            "ok": f"sync {self._now_hhmm()}",
+            "conflict": "sync !",
+            "error": "sync !",
+            "setup": "sync setup",
+        }.get(state, "sync off")
 
 
 def main(argv: list[str] | None = None) -> int:

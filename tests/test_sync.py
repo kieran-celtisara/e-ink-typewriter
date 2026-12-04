@@ -97,3 +97,150 @@ def test_filter_file_excludes_backups_hidden_files_and_trash():
     text = (Path(config.__file__).parent.parent / "deploy" / "rclone-filter.txt").read_text()
     for line in ["- *.bak", "- .*", "- .trash/**"]:
         assert line in text.splitlines()
+
+
+# ---- runner ----
+
+import time
+
+from typewriter.sync import SyncRunner
+
+
+class FakeSyncer:
+    def __init__(self, result=SyncResult("ok", ""), delay=0.0):
+        self.result, self.delay, self.runs = result, delay, 0
+
+    def sync(self):
+        self.runs += 1
+        time.sleep(self.delay)
+        return self.result
+
+
+def runner(syncer=None, **kw):
+    return SyncRunner(syncer or FakeSyncer(), min_gap_s=120.0, poll_s=600.0, now_hhmm=lambda: "14:02", **kw)
+
+
+def finish(r, now, wifi=True):
+    """Tick until the background run hands back its result."""
+    deadline = time.time() + 2
+    while time.time() < deadline:
+        result = r.tick(now, wifi)
+        if result is not None:
+            return result
+        time.sleep(0.005)
+    raise AssertionError("no result")
+
+
+def test_no_run_without_wifi():
+    syncer = FakeSyncer()
+    r = runner(syncer)
+    r.note_saved()
+    assert r.tick(0.0, False) is None
+    time.sleep(0.05)
+    assert syncer.runs == 0
+
+
+def test_first_save_runs_immediately_when_connected():
+    syncer = FakeSyncer()
+    r = runner(syncer)
+    r.note_saved()
+    finish(r, 0.0)
+    assert syncer.runs == 1
+
+
+def test_save_triggers_a_run_only_after_the_min_gap():
+    syncer = FakeSyncer()
+    r = runner(syncer)
+    r.note_saved()
+    finish(r, 1000.0)
+    r.note_saved()
+    r.tick(1100.0, True)
+    time.sleep(0.05)
+    assert syncer.runs == 1
+    finish(r, 1121.0)
+    assert syncer.runs == 2
+
+
+def test_wifi_becoming_connected_triggers_a_run():
+    syncer = FakeSyncer()
+    r = runner(syncer)
+    r.tick(0.0, False)
+    finish(r, 1.0, True)
+    assert syncer.runs == 1
+
+
+def test_runs_every_poll_interval_while_connected_even_without_saves():
+    syncer = FakeSyncer()
+    r = runner(syncer)
+    finish(r, 0.0)
+    r.tick(300.0, True)
+    time.sleep(0.05)
+    assert syncer.runs == 1
+    finish(r, 601.0)
+    assert syncer.runs == 2
+
+
+def test_request_now_ignores_the_gap_but_not_the_wifi_rule():
+    syncer = FakeSyncer()
+    r = runner(syncer)
+    r.note_saved()
+    finish(r, 1000.0)
+    r.request_now()
+    assert r.tick(1001.0, False) is None
+    time.sleep(0.05)
+    assert syncer.runs == 1
+    finish(r, 1002.0, True)
+    assert syncer.runs == 2
+
+
+def test_a_result_is_returned_once_and_sets_the_label():
+    cases = {"ok": "sync 14:02", "conflict": "sync !", "error": "sync !", "setup": "sync setup", "offline": "sync off", "n/a": "sync off"}
+    for state, label in cases.items():
+        r = runner(FakeSyncer(SyncResult(state, "")))
+        r.note_saved()
+        assert finish(r, 0.0).state == state
+        assert r.label == label
+        assert r.tick(1.0, True) is None
+
+
+def test_initial_label_is_sync_off_and_running_label_is_sync_dots():
+    r = runner(FakeSyncer(delay=0.3))
+    assert r.label == "sync off"
+    r.note_saved()
+    r.tick(0.0, True)
+    assert r.label == "sync ..."
+    finish(r, 0.0)
+
+
+def test_only_one_run_at_a_time():
+    class Counting(FakeSyncer):
+        active = peak = 0
+
+        def sync(self):
+            Counting.active += 1
+            Counting.peak = max(Counting.peak, Counting.active)
+            try:
+                return super().sync()
+            finally:
+                Counting.active -= 1
+
+    syncer = Counting(delay=0.2)
+    r = runner(syncer)
+    r.note_saved()
+    r.tick(0.0, True)
+    r.request_now()
+    r.tick(1.0, True)
+    finish(r, 2.0)  # the first run ends; the request made meanwhile then starts a second
+    finish(r, 3.0)
+    assert syncer.runs == 2
+    assert Counting.peak == 1
+
+
+def test_tick_never_blocks_while_the_syncer_is_slow():
+    r = runner(FakeSyncer(delay=0.5))
+    r.note_saved()
+    started = time.time()
+    r.tick(0.0, True)
+    r.tick(0.1, True)
+    assert time.time() - started < 0.1
+    finish(r, 1.0)
