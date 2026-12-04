@@ -20,11 +20,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def _make_display(args: argparse.Namespace) -> Display:
     if args.display == "it8951":
+        from typewriter.display_it8951 import IT8951Display
+
         try:
-            from typewriter.display_it8951 import IT8951Display
+            return IT8951Display(vcom=config.PANEL_VCOM)
         except ImportError:
-            raise SystemExit("The IT8951 panel backend is not built yet (v1b).")
-        return IT8951Display(vcom=-2.81)
+            raise SystemExit('The panel needs the Pi extras: pip install -e ".[pi]"') from None
     return ImageFileDisplay(Path(args.image_path))
 
 
