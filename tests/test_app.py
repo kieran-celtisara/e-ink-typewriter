@@ -3,7 +3,7 @@ from datetime import datetime
 
 from typewriter import config, files
 from typewriter.app import App
-from typewriter.display import ImageFileDisplay
+from typewriter.display import ImageFileDisplay, RefreshMode
 from typewriter.fonts import load_font
 from typewriter.keys import Char, Command
 from typewriter.layout import cursor_row_col, wrap
@@ -44,9 +44,11 @@ def boom(*args, **kwargs):
 def test_typing_edits_buffer_and_redraws(tmp_path):
     app, _, display = make_app(tmp_path)
     before = len(display.calls)
-    type_text(app, "hi")
+    app.handle(Char("h"))
+    middle = len(display.calls)
+    app.handle(Char("i"))
     assert app.buffer.text() == "hi"
-    assert len(display.calls) == before + 2
+    assert middle > before and len(display.calls) > middle
 
 
 def test_enter_and_backspace(tmp_path):
@@ -371,3 +373,77 @@ def test_shutdown_failure_returns_to_edit(tmp_path):
     assert app.screen == "edit"
     assert "shutdown failed" in app.status.lower()
     assert app.path.read_text() == "x"
+
+
+# ---- partial updates ----
+
+def last(display):
+    return display.calls[-1]
+
+
+def test_first_screen_is_a_full_refresh(tmp_path):
+    _, _, display = make_app(tmp_path)
+    assert display.calls[0] == (None, RefreshMode.FULL)
+
+
+def test_typing_a_character_redraws_only_its_row_fast(tmp_path):
+    app, _, display = make_app(tmp_path)
+    type_text(app, "hello")
+    app.handle(Char("x"))
+    assert last(display) == (app.geom.row_rect(0), RefreshMode.FAST)
+
+
+def test_finishing_a_word_also_redraws_the_bottom_bar(tmp_path):
+    app, _, display = make_app(tmp_path)
+    type_text(app, "hello")
+    before = len(display.calls)
+    type_text(app, " w")
+    assert (app.geom.bottom_rect, RefreshMode.FAST) in display.calls[before:]
+
+
+def test_a_key_that_changes_nothing_draws_nothing(tmp_path):
+    app, _, display = make_app(tmp_path)
+    before = len(display.calls)
+    app.handle(Command("backspace"))
+    assert len(display.calls) == before
+
+
+def test_scrolling_the_page_is_a_full_refresh(tmp_path):
+    from typewriter.refresh import RefreshPlanner
+
+    app, _, display = make_app(tmp_path)
+    app._planner = RefreshPlanner(1e9, 10**9)  # so only the scroll can cause a full refresh
+    app._planner.plan(0.0, None, False, True)  # ...and it has already done its first full refresh
+    app.handle(Char("a"))
+    top = app._top
+    for _ in range(app.geom.rows + 2):
+        app.handle(Command("enter"))
+        if app._top != top:
+            break
+        app.handle(Char("a"))
+    assert app._top != top, "the page never scrolled"
+    assert last(display) == (None, RefreshMode.FULL)
+    assert (None, RefreshMode.FULL) not in display.calls[1:-1]
+
+
+def test_switching_screens_is_a_full_refresh(tmp_path):
+    app, _, display = make_app(tmp_path)
+    app.handle(Command("quit"))
+    assert last(display) == (None, RefreshMode.FULL)
+    app.handle(Command("escape"))
+    assert last(display) == (None, RefreshMode.FULL)
+
+
+def test_a_display_without_regions_always_gets_whole_screens(tmp_path):
+    folder = tmp_path / "writing"
+    display = ImageFileDisplay(tmp_path / "out.png")
+    display.supports_regions = False
+    app = App(folder, display, load_font(config.FONT_PX), shutdown=lambda: None)
+    type_text(app, "hi")
+    assert {call for call in display.calls} == {(None, RefreshMode.FULL)}
+
+
+def test_the_screen_is_cleaned_with_a_full_refresh_after_enough_fast_updates(tmp_path):
+    app, _, display = make_app(tmp_path)
+    type_text(app, "a" * 60)
+    assert display.calls.count((None, RefreshMode.FULL)) >= 2

@@ -35,9 +35,28 @@ def test_main_saves_unsaved_text_when_input_ends(tmp_path):
     assert files.list_files(folder)[0].read_text() == "xy"
 
 
-def test_main_rejects_missing_it8951_backend(tmp_path):
-    with pytest.raises(SystemExit):
+def test_main_explains_how_to_get_the_panel_library_when_it_is_missing(tmp_path, monkeypatch):
+    def no_library(vcom):
+        raise ImportError("No module named 'IT8951'")
+
+    monkeypatch.setattr("typewriter.display_it8951.IT8951Display", no_library)
+    with pytest.raises(SystemExit, match="Pi extras"):
         main(["--dir", str(tmp_path), "--display", "it8951"], events=[])
+
+
+def test_main_drives_the_panel_with_this_panels_vcom(tmp_path, monkeypatch):
+    from typewriter import config
+    from typewriter.display import ImageFileDisplay
+
+    made = []
+
+    def fake_panel(vcom):
+        made.append(vcom)
+        return ImageFileDisplay(tmp_path / "panel.png")
+
+    monkeypatch.setattr("typewriter.display_it8951.IT8951Display", fake_panel)
+    main(["--dir", str(tmp_path / "w"), "--display", "it8951"], events=[])
+    assert made == [config.PANEL_VCOM] == [-2.81]
 
 
 def test_key_name_handles_evdev_shapes():

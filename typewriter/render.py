@@ -31,6 +31,7 @@ class Geometry:
     cell_h: int
     text_top: int
     text_left: int
+    bottom_rect: Rect  # the word count and status line
 
     def row_rect(self, visible_row: int) -> Rect:
         top = self.text_top + visible_row * self.cell_h
@@ -59,6 +60,7 @@ def text_geometry(size: tuple[int, int], font) -> Geometry:
         cell_h=cell_h,
         text_top=text_top,
         text_left=_MARGIN,
+        bottom_rect=(_MARGIN, bottom_bar_top, width - _MARGIN, bottom_bar_top + cell_h),
     )
 
 

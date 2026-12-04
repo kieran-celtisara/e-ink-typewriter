@@ -3,13 +3,14 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from typewriter import files, power
+from typewriter import config, files, power
 from typewriter.autosave import AutosavePolicy
 from typewriter.buffer import TextBuffer
-from typewriter.display import Display
+from typewriter.display import Display, RefreshMode
 from typewriter.keys import Char, Command, Event
 from typewriter.layout import cursor_row_col, scroll_top, wrap
 from typewriter.modes import Mode, mode_for_path
+from typewriter.refresh import RefreshPlanner, changed_rects
 from typewriter.render import ScreenState, render_screen, text_geometry
 
 _QUIT_ITEMS = ["Back", "Shut down"]
@@ -47,6 +48,10 @@ class App:
         self._menu_index = 0
         self._menu_top = 0
         self._files: list[Path] = []
+        self._planner = RefreshPlanner(config.REFRESH_FULL_EVERY_S, config.REFRESH_FULL_EVERY_N)
+        self._shown: ScreenState | None = None
+        self._shown_screen = ""
+        self._shown_top = 0
 
         self.folder.mkdir(parents=True, exist_ok=True)
         for candidate in files.list_files(self.folder):
@@ -234,7 +239,25 @@ class App:
     # ---- drawing ----
 
     def _render(self) -> None:
-        self.display.show(render_screen(self._screen_state(), self.display.size, self.font))
+        state = self._screen_state()
+        image = render_screen(state, self.display.size, self.font)
+        if not self.display.supports_regions:
+            self.display.show(image)
+            return
+        prev = self._shown
+        editing = self.screen == "edit" and self._shown_screen == "edit"
+        screen_changed = prev is None or not editing or (state.title, state.mode_name) != (prev.title, prev.mode_name)
+        scrolled = not screen_changed and self._top != self._shown_top
+        rects = None if screen_changed or scrolled else changed_rects(prev, state, self.geom)
+        self._shown, self._shown_screen, self._shown_top = state, self.screen, self._top
+        if rects == []:
+            return
+        now = self.clock()
+        for rect in rects if rects is not None else [None]:
+            dirty, mode = self._planner.plan(now, rect, scrolled, screen_changed)
+            self.display.show(image, dirty, mode)
+            if mode is RefreshMode.FULL:
+                break
 
     def _screen_state(self) -> ScreenState:
         words = self.buffer.word_count()

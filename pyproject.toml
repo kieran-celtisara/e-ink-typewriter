@@ -11,7 +11,7 @@ dependencies = ["Pillow"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
-pi = ["evdev", "IT8951 @ git+https://github.com/GregDMeyer/IT8951"]
+pi = ["evdev", "IT8951 @ git+https://github.com/GregDMeyer/IT8951", "rpi-lgpio", "spidev"]
 
 [tool.setuptools]
 packages = ["typewriter"]
