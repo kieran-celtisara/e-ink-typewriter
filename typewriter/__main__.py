@@ -7,6 +7,7 @@ from typewriter import config, power
 from typewriter.app import App
 from typewriter.display import Display, ImageFileDisplay
 from typewriter.fonts import load_font
+from typewriter.splash import load_splash
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -62,7 +63,9 @@ def main(argv: list[str] | None = None, events: Iterable | None = None) -> int:
     # The real shutdown only runs with the keyboard attached to the Pi.
     # From a terminal, "Shut down" just ends the program.
     shutdown = power.safe_shutdown if args.input == "evdev" else (lambda: stop.append(True))
-    app = App(args.dir, display, load_font(config.FONT_PX), shutdown=shutdown)
+    # The splash belongs to the real device; scripted and terminal runs start straight in the editor.
+    splash = load_splash(display.size, config.SPLASH_CAT, config.SPLASH_TITLE) if args.display == "it8951" else None
+    app = App(args.dir, display, load_font(config.FONT_PX), shutdown=shutdown, splash=splash)
     source = events if events is not None else _make_events(args)
     previous = _catch_stop_signals()
     try:

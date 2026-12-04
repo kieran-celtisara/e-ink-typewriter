@@ -1,6 +1,8 @@
 import os
 from datetime import datetime
 
+from PIL import Image, ImageDraw
+
 from typewriter import config, files
 from typewriter.app import App
 from typewriter.display import ImageFileDisplay, RefreshMode
@@ -17,7 +19,7 @@ class Clock:
         return self.t
 
 
-def make_app(tmp_path, folder=None, shutdown=None):
+def make_app(tmp_path, folder=None, shutdown=None, splash=None):
     folder = folder if folder is not None else tmp_path / "writing"
     clock = Clock()
     display = ImageFileDisplay(tmp_path / "out.png")
@@ -28,6 +30,7 @@ def make_app(tmp_path, folder=None, shutdown=None):
         clock=clock,
         now=lambda: datetime(2026, 11, 13, 14, 2),
         shutdown=shutdown or (lambda: None),
+        splash=splash,
     )
     return app, clock, display
 
@@ -537,3 +540,51 @@ def test_failed_halt_returns_to_the_editor_with_an_error(tmp_path):
     assert app.screen == "edit"
     assert "Shutdown failed" in app.status
     assert display.calls[-1] == (None, RefreshMode.FULL)
+
+
+def splash_frames(n=3):
+    frames = []
+    for i in range(n):
+        image = Image.new("L", config.SCREEN_SIZE, 255)
+        ImageDraw.Draw(image).rectangle([100 + 200 * i, 100, 180 + 200 * i, 180], fill=0)
+        frames.append(image)
+    return frames
+
+
+def test_splash_shows_frames_in_order_then_the_editor(tmp_path):
+    app, clock, display = make_app(tmp_path, splash=splash_frames(3))
+    assert app.screen == "splash"
+    assert display.calls == [(None, RefreshMode.FULL)]
+    for _ in range(2):
+        clock.t += config.SPLASH_FRAME_S + 0.01
+        app.tick()
+    assert [mode for _, mode in display.calls] == [RefreshMode.FULL, RefreshMode.FAST, RefreshMode.FAST]
+    assert app.screen == "splash"
+    clock.t += config.SPLASH_HOLD_S + 0.01
+    app.tick()
+    assert app.screen == "edit"
+    assert display.calls[-1] == (None, RefreshMode.FULL)
+
+
+def test_a_key_during_the_splash_skips_it_and_is_not_typed(tmp_path):
+    app, _, display = make_app(tmp_path, splash=splash_frames())
+    app.handle(Char("x"))
+    assert app.screen == "edit"
+    assert app.buffer.text() == ""
+    assert display.calls[-1] == (None, RefreshMode.FULL)
+
+
+def test_the_second_key_is_typed(tmp_path):
+    app, _, _ = make_app(tmp_path, splash=splash_frames())
+    app.handle(Char("x"))
+    app.handle(Char("y"))
+    assert app.buffer.text() == "y"
+
+
+def test_autosave_keeps_running_during_the_splash(tmp_path):
+    app, clock, _ = make_app(tmp_path, splash=splash_frames())
+    app.buffer.insert("kept")
+    app.policy.note_edit(clock())
+    clock.t += config.AUTOSAVE_MAX_S + 1
+    app.tick()
+    assert app.path.read_text() == "kept"

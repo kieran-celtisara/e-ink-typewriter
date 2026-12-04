@@ -3,10 +3,12 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from PIL import Image, ImageChops
+
 from typewriter import config, files, power
 from typewriter.autosave import AutosavePolicy
 from typewriter.buffer import TextBuffer
-from typewriter.display import Display, RefreshMode
+from typewriter.display import Display, Rect, RefreshMode
 from typewriter.keys import Char, Command, Event
 from typewriter.layout import cursor_row_col, scroll_top, wrap
 from typewriter.modes import Mode, mode_for_path
@@ -28,6 +30,7 @@ class App:
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = datetime.now,
         shutdown: Callable[[], None] = power.safe_shutdown,
+        splash: list[Image.Image] | None = None,
     ) -> None:
         self.folder = Path(folder)
         self.display = display
@@ -53,6 +56,9 @@ class App:
         self._shown_screen = ""
         self._shown_top = 0
         self._render_pending = False
+        self._splash: list[Image.Image] = []
+        self._splash_index = 0
+        self._splash_at = 0.0
 
         self.folder.mkdir(parents=True, exist_ok=True)
         for candidate in files.list_files(self.folder):
@@ -62,7 +68,10 @@ class App:
             failure = self.status
             self.new_file()
             self.status = failure
-        self._render()
+        if splash:
+            self._start_splash(splash)
+        else:
+            self._render()
 
     # ---- files ----
 
@@ -130,6 +139,9 @@ class App:
     def handle(self, event: Event, render: bool = True) -> None:
         """Apply one event. With render=False the redraw waits for flush(),
         so a burst of keystrokes costs one panel update, not one each."""
+        if self.screen == "splash":
+            self._end_splash()  # the key that skips the splash is not typed
+            return
         if self.screen == "edit":
             self._handle_edit(event)
         elif self.screen == "open":
@@ -152,6 +164,9 @@ class App:
         if self.screen == "bye":
             return
         saved = self._autosave()
+        if self.screen == "splash":
+            self._advance_splash()
+            return
         if self.screen != "edit":
             return
         if self._planner.idle_clean_due(self.clock(), config.REFRESH_IDLE_CLEAN_S):
@@ -170,6 +185,32 @@ class App:
             self.policy.note_saved(now)
             self.policy.note_edit(now)
         return True
+
+    # ---- splash ----
+
+    def _start_splash(self, frames: list[Image.Image]) -> None:
+        self._splash, self._splash_index = frames, 0
+        self._splash_at = self.clock()
+        self.screen = "splash"
+        self.display.show(frames[0], None, RefreshMode.FULL)
+
+    def _advance_splash(self) -> None:
+        waited = self.clock() - self._splash_at
+        last = self._splash_index == len(self._splash) - 1
+        if not last and waited >= config.SPLASH_FRAME_S:
+            previous, self._splash_index = self._splash[self._splash_index], self._splash_index + 1
+            frame = self._splash[self._splash_index]
+            self._splash_at = self.clock()
+            box = ImageChops.difference(previous, frame).getbbox()
+            if box is not None:
+                self.display.show(frame, box, RefreshMode.FAST)
+        elif last and waited >= config.SPLASH_HOLD_S:
+            self._end_splash()
+
+    def _end_splash(self) -> None:
+        self.screen = "edit"
+        self._splash = []
+        self._render(force_full=True)
 
     def _handle_edit(self, event: Event) -> None:
         if isinstance(event, Char):
@@ -263,8 +304,8 @@ class App:
     # ---- drawing ----
 
     def _render(self, force_full: bool = False) -> None:
-        if self.screen == "bye":
-            return  # the panel was wiped to white; nothing more is drawn before the halt
+        if self.screen in ("bye", "splash"):
+            return  # bye: the panel was wiped to white; nothing more is drawn before the halt
         state = self._screen_state()
         image = render_screen(state, self.display.size, self.font)
         if not self.display.supports_regions:

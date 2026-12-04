@@ -12,5 +12,5 @@ REFRESH_IDLE_CLEAN_S = 4.0  # clean the whole panel this long after typing stops
 BLANK_TIMEOUT_S = 10.0  # longest we wait for the white wipe before halting anyway
 SPLASH_CAT = Path(__file__).parent.parent / "assets" / "splash-cat.gif"
 SPLASH_TITLE = Path(__file__).parent.parent / "assets" / "splash-title.png"
-SPLASH_FRAME_S = 0.8  # how long each cat frame stays up
-SPLASH_HOLD_S = 1.5  # how long the last frame stays before the editor appears
+SPLASH_FRAME_S = 0.5  # how long each cat frame stays up
+SPLASH_HOLD_S = 1.0  # how long the last frame stays before the editor appears
