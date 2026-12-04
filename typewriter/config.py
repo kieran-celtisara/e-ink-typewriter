@@ -15,3 +15,4 @@ SPLASH_TITLE = Path(__file__).parent.parent / "assets" / "splash-title.png"
 SPLASH_FRAME_S = 0.5  # how long each cat frame stays up
 SPLASH_HOLD_S = 1.0  # how long the last frame stays before the editor appears
 WIFI_POLL_S = 30.0  # how often the top bar asks NetworkManager for the WiFi state
+PANEL_FAST_MODE = "DU"  # the update used while typing: "DU" (cleaner) or "A2" (faster, ghosts more)

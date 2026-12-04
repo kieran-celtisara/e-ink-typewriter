@@ -22,10 +22,13 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def _make_display(args: argparse.Namespace) -> Display:
     if args.display == "it8951":
-        from typewriter.display_it8951 import IT8951Display
+        from typewriter.display_it8951 import A2, DU, IT8951Display
 
+        modes = {"DU": DU, "A2": A2}
+        if config.PANEL_FAST_MODE not in modes:
+            raise SystemExit(f"PANEL_FAST_MODE must be one of {sorted(modes)}, not {config.PANEL_FAST_MODE!r}")
         try:
-            return IT8951Display(vcom=config.PANEL_VCOM)
+            return IT8951Display(vcom=config.PANEL_VCOM, fast_mode=modes[config.PANEL_FAST_MODE])
         except ImportError:
             raise SystemExit('The panel needs the Pi extras: pip install -e ".[pi]"') from None
     return ImageFileDisplay(Path(args.image_path))

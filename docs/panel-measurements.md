@@ -28,3 +28,12 @@ Library: GregDMeyer `IT8951` with `rpi-lgpio`, VCOM -2.81, SPI 24 MHz for data.
 - The app runs as the normal user (it is in the `spi` and `gpio` groups), no `sudo` needed.
 - Do not run Waveshare's C demo (`epd`) and then the Python library without rebooting: the C demo leaves the SPI pins
   in a state the Linux driver cannot use, and the controller then answers with all zeros ("communication with device failed").
+
+## Typing latency on the real keyboard (to fill in)
+
+Run `tools/panel_latency.py` on the Pi (see `docs/pi-acceptance-checklist.md`, step 7) and record:
+
+| Fast mode | Median keypress to done | Worst | Ghosting (by eye) |
+|---|---|---|---|
+| DU | | | |
+| A2 | | | |
