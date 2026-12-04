@@ -1,0 +1,16 @@
+[Unit]
+Description=E-ink typewriter writing app
+After=multi-user.target
+
+[Service]
+Type=simple
+User=kbondy
+WorkingDirectory=/home/kbondy/e-ink-typewriter
+ExecStart=/home/kbondy/e-ink-typewriter/.venv/bin/python -m typewriter --display it8951 --input evdev --dir /home/kbondy/writing
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
