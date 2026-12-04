@@ -482,3 +482,58 @@ def test_no_idle_clean_on_the_quit_screen(tmp_path):
     clock.t += 5.0
     app.tick()
     assert len(display.calls) == count
+
+
+def _shutdown_app(tmp_path, blank, log):
+    app, _, display = make_app(tmp_path, shutdown=lambda: log.append("halt"))
+    display.blank = blank
+    real_write = app._write
+
+    def write():
+        log.append("save")
+        return real_write()
+
+    app._write = write
+    type_text(app, "bye")
+    app.handle(Command("quit"))
+    app.handle(Command("down"))
+    return app
+
+
+def test_shutdown_saves_blanks_then_halts_in_that_order(tmp_path):
+    log = []
+    app = _shutdown_app(tmp_path, lambda: log.append("blank"), log)
+    app.handle(Command("enter"))
+    assert log == ["save", "blank", "halt"]
+    assert app.path.read_text() == "bye"
+
+
+def test_shutdown_still_halts_when_blank_raises(tmp_path):
+    log = []
+
+    def blank():
+        raise OSError("panel gone")
+
+    app = _shutdown_app(tmp_path, blank, log)
+    app.handle(Command("enter"))
+    assert log == ["save", "halt"]
+
+
+def test_shutdown_still_halts_when_blank_hangs(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setattr(config, "BLANK_TIMEOUT_S", 0.05)
+    log = []
+    app = _shutdown_app(tmp_path, lambda: time.sleep(1.0), log)
+    app.handle(Command("enter"))
+    assert log == ["save", "halt"]
+
+
+def test_failed_halt_returns_to_the_editor_with_an_error(tmp_path):
+    app, _, display = make_app(tmp_path, shutdown=lambda: (_ for _ in ()).throw(RuntimeError("no sudo")))
+    app.handle(Command("quit"))
+    app.handle(Command("down"))
+    app.handle(Command("enter"))
+    assert app.screen == "edit"
+    assert "Shutdown failed" in app.status
+    assert display.calls[-1] == (None, RefreshMode.FULL)

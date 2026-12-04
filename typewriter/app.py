@@ -18,7 +18,7 @@ _MOVES = {"left", "right", "home", "end"}
 
 
 class App:
-    """The editor: screens (edit, open, quit, bye), saving and autosave."""
+    """The editor: screens (edit, open, quit, bye = blank screen while halting), saving and autosave."""
 
     def __init__(
         self,
@@ -253,7 +253,7 @@ class App:
                 self.screen = "edit"
             elif self._flush_before_switch():
                 self.screen = "bye"
-                self._render()
+                power.run_with_timeout(self.display.blank, config.BLANK_TIMEOUT_S)
                 try:
                     self._shutdown()
                 except Exception as exc:
@@ -263,6 +263,8 @@ class App:
     # ---- drawing ----
 
     def _render(self, force_full: bool = False) -> None:
+        if self.screen == "bye":
+            return  # the panel was wiped to white; nothing more is drawn before the halt
         state = self._screen_state()
         image = render_screen(state, self.display.size, self.font)
         if not self.display.supports_regions:
@@ -293,8 +295,6 @@ class App:
             return ScreenState("Open file", "", [(n, False) for n in visible], None, highlight, words, self.status)
         if self.screen == "quit":
             return ScreenState("Quit", "", [(n, False) for n in _QUIT_ITEMS], None, self._menu_index, words, self.status)
-        if self.screen == "bye":
-            return ScreenState("Shut down", "", [("Safe to unplug", True)], None, None, words, self.status)
         rows = wrap(self.buffer.lines, self.geom.cols)
         cursor_row, cursor_col = cursor_row_col(rows, self.buffer.row, self.buffer.col)
         self._top = scroll_top(self._top, cursor_row, self.geom.rows)
