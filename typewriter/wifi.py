@@ -37,17 +37,22 @@ def _split_terse(line: str) -> list[str]:
 class Wifi:
     def __init__(self, run: Callable = subprocess.run) -> None:
         self._run = run
+        self.last_error: str | None = None  # why the latest scan found nothing, if it failed
 
     def _nmcli(self, *args: str):
         return self._run(["nmcli", *args], capture_output=True, text=True, timeout=_TIMEOUT_S)
 
     def scan(self) -> list[Network]:
         """Visible networks, strongest first, one per name."""
+        self.last_error = None
         try:
             result = self._nmcli("-t", "-f", "SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "yes")
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.last_error = type(exc).__name__
             return []
         if result.returncode != 0:
+            lines = (result.stderr or result.stdout or "").strip().splitlines()
+            self.last_error = lines[0] if lines else f"nmcli exited {result.returncode}"
             return []
         best: dict[str, Network] = {}
         for line in result.stdout.splitlines():
@@ -83,7 +88,7 @@ class Wifi:
     def state(self) -> str:
         """'wifi <ssid>' when connected, 'wifi off' when not, 'wifi n/a' if nmcli does not work."""
         try:
-            result = self._nmcli("-t", "-f", "ACTIVE,SSID", "dev", "wifi")
+            result = self._nmcli("-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list", "--rescan", "no")
         except (OSError, subprocess.SubprocessError):
             return "wifi n/a"
         if result.returncode != 0:

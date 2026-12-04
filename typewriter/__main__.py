@@ -96,7 +96,8 @@ def main(argv: list[str] | None = None, events: Iterable | None = None) -> int:
             monitor.stop()
         if app.buffer.dirty:
             app.save()
-        display.close()
+        if app.screen != "bye":
+            display.close()  # after a shutdown the panel is already blanked and asleep
         for sig, handler in previous.items():
             signal.signal(sig, handler)
     return 0

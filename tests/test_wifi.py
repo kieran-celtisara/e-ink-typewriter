@@ -118,3 +118,20 @@ def test_monitor_updates_its_label_and_stops():
     assert monitor.label in ("wifi Home", "wifi off")
     monitor.stop()
     assert not monitor._thread.is_alive()
+
+
+def test_scan_remembers_why_it_failed_and_clears_it_on_success():
+    run = FakeRun([("list", (1, "", "Error: Not authorized to control networking."))])
+    wifi = Wifi(run=run)
+    assert wifi.scan() == []
+    assert "Not authorized" in wifi.last_error
+    wifi._run = listing("Home:70:WPA2\n")
+    assert wifi.scan()
+    assert wifi.last_error is None
+
+
+def test_the_state_poll_does_not_start_a_radio_scan():
+    run = FakeRun([("ACTIVE,SSID", (0, "yes:Home\n", ""))])
+    Wifi(run=run).state()
+    argv = run.calls[0][0]
+    assert argv[argv.index("--rescan") + 1] == "no"

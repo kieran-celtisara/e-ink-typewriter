@@ -156,3 +156,26 @@ def test_unknown_fast_mode_is_rejected(tmp_path, monkeypatch):
     monkeypatch.setattr("typewriter.display_it8951.IT8951Display", lambda vcom, **kw: None)
     with pytest.raises(SystemExit, match="PANEL_FAST_MODE"):
         main(["--dir", str(tmp_path / "w"), "--display", "it8951"], events=[])
+
+
+def test_shutdown_does_not_touch_the_panel_again_on_exit(tmp_path):
+    from typewriter.display import ImageFileDisplay
+
+    closed = []
+
+    class Spy(ImageFileDisplay):
+        def close(self):
+            closed.append(1)
+
+    import typewriter.__main__ as entry
+
+    original = entry._make_display
+    entry._make_display = lambda args: Spy(tmp_path / "p.png")
+    try:
+        main(
+            ["--dir", str(tmp_path / "w"), "--image-path", str(tmp_path / "o.png")],
+            events=[Char("a"), Command("quit"), Command("down"), Command("enter")],
+        )
+    finally:
+        entry._make_display = original
+    assert closed == []

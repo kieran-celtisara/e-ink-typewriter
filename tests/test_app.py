@@ -754,3 +754,12 @@ def test_no_wifi_object_means_ctrl_w_shows_wifi_not_available(tmp_path):
     app.handle(Command("wifi"))
     assert app.screen == "edit"
     assert "not available" in app.status
+
+
+def test_a_failed_scan_shows_why_instead_of_an_empty_list(tmp_path):
+    wifi = FakeWifi([])
+    wifi.last_error = "Not authorized to control networking."
+    app, _, _ = wifi_menu_app(tmp_path, wifi)
+    app.handle(Command("wifi"))
+    settle(app, lambda: not app._wifi_scanning)
+    assert "Not authorized" in app._screen_state().rows[0][0]

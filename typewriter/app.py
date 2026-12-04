@@ -444,7 +444,9 @@ class App:
         if self.screen == "wifi":
             if self._wifi_scanning:
                 return ScreenState("WiFi", "", [("Scanning...", False)], None, None, words, self.status)
-            names = [n.ssid + ("" if n.secured else " (open)") for n in self._wifi_networks] or ["No networks"]
+            error = getattr(self._wifi, "last_error", None)
+            empty = f"Scan failed: {error}" if error else "No networks"
+            names = [n.ssid + ("" if n.secured else " (open)") for n in self._wifi_networks] or [empty]
             self._menu_top = scroll_top(self._menu_top, self._menu_index, self.geom.rows)
             visible = names[self._menu_top : self._menu_top + self.geom.rows]
             highlight = self._menu_index - self._menu_top if self._wifi_networks else None

@@ -28,3 +28,7 @@ def test_install_script_installs_service_and_sudo_rule():
 
 def test_install_script_is_valid_bash():
     assert subprocess.run(["bash", "-n", str(DEPLOY / "install.sh")]).returncode == 0
+
+
+def test_service_gives_up_quickly_if_the_panel_hangs_on_stop():
+    assert "TimeoutStopSec=15" in (DEPLOY / "typewriter.service").read_text()
