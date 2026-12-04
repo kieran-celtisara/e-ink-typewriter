@@ -17,6 +17,7 @@ from typewriter.layout import cursor_row_col, scroll_top, wrap
 from typewriter.modes import Mode, mode_for_path
 from typewriter.refresh import RefreshPlanner, changed_rects
 from typewriter.render import ScreenState, render_screen, text_geometry
+from typewriter.sync import SyncResult, SyncRunner
 from typewriter.wifi import Network, Wifi
 
 _QUIT_ITEMS = ["Back", "Shut down"]
@@ -37,6 +38,7 @@ class App:
         splash: list[Image.Image] | None = None,
         wifi_label: Callable[[], str] = lambda: "wifi -",
         wifi: Wifi | None = None,
+        sync: SyncRunner | None = None,
     ) -> None:
         self.folder = Path(folder)
         self.display = display
@@ -45,6 +47,9 @@ class App:
         self.now = now
         self._shutdown = shutdown
         self._wifi_label = wifi_label
+        self._sync = sync
+        self._disk_mtime: int | None = None  # the open file's mtime when we last loaded or saved it
+        self._disk_text: str | None = None  # ...and its text then, to tell a real change from a touched timestamp
         self.geom = text_geometry(display.size, font)
         self.policy = AutosavePolicy()
         self.screen = "edit"
@@ -64,6 +69,7 @@ class App:
         self._shown_top = 0
         self._render_pending = False
         self._wifi = wifi
+        self._delete_target: Path | None = None
         self._wifi_networks: list[Network] = []
         self._wifi_scanning = False
         self._wifi_ssid = ""
@@ -101,6 +107,7 @@ class App:
             if self._needs_backup:
                 files.snapshot_backup(self.path)
                 self._needs_backup = False
+            kept = files.preserve_copy(self.path).name if self._external_change() else None
             files.save_atomic(self.path, self.buffer.text(), self.eol)
         except OSError as exc:
             self.status = f"Save failed: {exc.strerror or exc}"
@@ -108,7 +115,20 @@ class App:
         self.buffer.mark_clean()
         self.policy.note_saved(self.clock())
         self.status = f"saved {self.now():%H:%M}"
+        if kept:
+            self.status += f", Drive copy kept as {kept}"
+        self._disk_mtime = self._mtime(self.path)
+        self._disk_text = self.buffer.text()
+        if self._sync is not None:
+            self._sync.note_saved()
         return True
+
+    @staticmethod
+    def _mtime(path: Path) -> int | None:
+        try:
+            return path.stat().st_mtime_ns
+        except OSError:
+            return None
 
     def _flush_before_switch(self) -> bool:
         return not self.buffer.dirty or self.save()
@@ -127,6 +147,8 @@ class App:
         self.buffer.col = len(self.buffer.lines[-1])
         self.eol = loaded.eol
         self.path = path
+        self._disk_mtime = self._mtime(path)
+        self._disk_text = loaded.text
         self.mode = mode_for_path(path)
         self.policy = AutosavePolicy()
         self._needs_backup = True
@@ -140,6 +162,8 @@ class App:
             return
         self.buffer = TextBuffer()
         self.path = files.new_file_path(self.folder, self.now())
+        self._disk_mtime = None
+        self._disk_text = ""
         self.mode = mode_for_path(self.path)
         self.eol = "\n"
         self.policy = AutosavePolicy()
@@ -164,6 +188,8 @@ class App:
             self._handle_quit(event)
         elif self.screen in ("wifi", "wifi_password", "wifi_connecting"):
             self._handle_wifi(event)
+        elif self.screen == "confirm_delete":
+            self._handle_confirm_delete(event)
         if render:
             self._render_pending = False
             self._render()
@@ -181,6 +207,10 @@ class App:
             return
         self._drain_wifi()
         saved = self._autosave()
+        if self._sync is not None:
+            result = self._sync.tick(self.clock(), self._wifi_connected())
+            if result is not None:
+                self._after_sync(result)
         if self.screen == "splash":
             self._advance_splash()
             return
@@ -188,8 +218,42 @@ class App:
             return
         if self._planner.idle_clean_due(self.clock(), config.REFRESH_IDLE_CLEAN_S):
             self._render(force_full=True)
-        elif saved or (self._shown is not None and self._wifi_label() != self._shown.wifi):
+        elif saved or self._top_bar_changed():
             self._render()
+
+    def _wifi_connected(self) -> bool:
+        label = self._wifi_label()
+        return label.startswith("wifi ") and label not in ("wifi off", "wifi n/a", "wifi ...", "wifi -")
+
+    def _top_bar_changed(self) -> bool:
+        if self._shown is None:
+            return False
+        sync = self._sync.label if self._sync is not None else ""
+        return (self._wifi_label(), sync) != (self._shown.wifi, self._shown.sync)
+
+    def _external_change(self) -> bool:
+        """True when the open file's text on disk differs from what we last loaded or saved."""
+        mtime = self._mtime(self.path)
+        if mtime is None or mtime == self._disk_mtime:
+            return False
+        try:
+            return files.load(self.path).text != self._disk_text
+        except OSError:
+            return False
+
+    def _after_sync(self, result: SyncResult) -> None:
+        """Drive may have changed the open file: reload it if clean, otherwise warn and keep ours."""
+        if self.screen != "edit":
+            return  # the check happens again at the next save, which keeps Drive's version
+        if self._mtime(self.path) is None and self._disk_mtime is not None:
+            self.status = "Drive conflict: see the Open list"
+        elif self._external_change():
+            if self.buffer.dirty:
+                self.status = "changed on Drive"
+            elif self.open_file(self.path):
+                self.status = "updated from Drive"
+        else:
+            self._disk_mtime = self._mtime(self.path)  # only the timestamp changed
 
     def _autosave(self) -> bool:
         """Write the buffer if the policy says so; True if a save was attempted."""
@@ -269,6 +333,12 @@ class App:
             self.screen = "quit"
         elif name == "wifi":
             self._open_wifi()
+        elif name == "sync":
+            if self._sync is None:
+                self.status = "Sync not available"
+            else:
+                self._sync.request_now()
+                self.status = "syncing..."
 
     def _move_rows(self, delta: int) -> None:
         """Move the cursor by screen rows, so Up/Down work inside long paragraphs."""
@@ -293,6 +363,9 @@ class App:
             self._menu_index = max(0, self._menu_index - 1)
         elif event.name == "down":
             self._menu_index = min(max(len(self._files) - 1, 0), self._menu_index + 1)
+        elif event.name == "trash" and self._files:
+            self._delete_target = self._files[self._menu_index]
+            self.screen = "confirm_delete"
         elif event.name == "enter":
             if self._files:
                 self.open_file(self._files[self._menu_index])
@@ -384,6 +457,31 @@ class App:
         assert self._wifi is not None
         self._run_in_background(self._wifi_epoch, "connect", lambda: self._wifi.connect(ssid, password))
 
+    def _handle_confirm_delete(self, event: Event) -> None:
+        if not isinstance(event, Command):
+            return
+        if event.name == "escape":
+            self.screen = "open"
+        elif event.name == "enter":
+            self._delete_file(self._delete_target)
+
+    def _delete_file(self, target: Path | None) -> None:
+        self.screen = "open"
+        if target is None:
+            return
+        if target == self.path and not self._flush_before_switch():
+            return  # the unsaved text could not be written, so keep the file
+        files.move_to_trash(target)
+        if self._sync is not None:
+            self._sync.request_now(force=True)  # tell Drive soon; small folders trip the delete safety
+        if target == self.path:
+            remaining = files.list_files(self.folder)
+            if not (remaining and self.open_file(remaining[0])):
+                self.new_file()
+            self.screen = "open"
+        self._files = files.list_files(self.folder)
+        self._menu_index = min(self._menu_index, max(len(self._files) - 1, 0))
+
     def _handle_quit(self, event: Event) -> None:
         if not isinstance(event, Command):
             return
@@ -431,7 +529,11 @@ class App:
                 break
 
     def _screen_state(self) -> ScreenState:
-        return dataclasses.replace(self._build_state(), wifi=self._wifi_label())
+        return dataclasses.replace(
+            self._build_state(),
+            wifi=self._wifi_label(),
+            sync=self._sync.label if self._sync is not None else "",
+        )
 
     def _build_state(self) -> ScreenState:
         words = self.buffer.word_count()
@@ -457,6 +559,10 @@ class App:
             return ScreenState("WiFi", "", rows, (1, len(masked)), None, words, self.status)
         if self.screen == "wifi_connecting":
             return ScreenState("WiFi", "", [(f"Connecting to {self._wifi_ssid}...", False)], None, None, words, self.status)
+        if self.screen == "confirm_delete":
+            name = self._delete_target.name if self._delete_target else ""
+            rows = [(name, True), ("Enter = delete, Esc = cancel", False)]
+            return ScreenState("Delete", "", rows, None, None, words, self.status)
         if self.screen == "quit":
             return ScreenState("Quit", "", [(n, False) for n in _QUIT_ITEMS], None, self._menu_index, words, self.status)
         rows = wrap(self.buffer.lines, self.geom.cols)

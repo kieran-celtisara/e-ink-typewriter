@@ -1,0 +1,4 @@
+# Files rclone must not sync between ~/writing and Drive.
+- *.bak
+- .*
+- .trash/**

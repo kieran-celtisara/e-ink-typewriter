@@ -32,7 +32,7 @@ def changed_rects(prev: ScreenState | None, new: ScreenState, geom: Geometry) ->
     if rows:
         first, last = geom.row_rect(min(rows)), geom.row_rect(max(rows))
         rects.append((first[0], first[1], last[2], last[3]))
-    if prev.wifi != new.wifi:
+    if (prev.wifi, prev.sync) != (new.wifi, new.sync):
         rects.append(geom.top_rect)
     if (prev.words, prev.status) != (new.words, new.status):
         rects.append(geom.bottom_rect)

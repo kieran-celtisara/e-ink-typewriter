@@ -763,3 +763,284 @@ def test_a_failed_scan_shows_why_instead_of_an_empty_list(tmp_path):
     app.handle(Command("wifi"))
     settle(app, lambda: not app._wifi_scanning)
     assert "Not authorized" in app._screen_state().rows[0][0]
+
+
+# ---- Drive sync ----
+
+from typewriter.sync import SyncResult
+
+
+class FakeRunner:
+    def __init__(self, label="sync off"):
+        self.label = label
+        self.saved = 0
+        self.requested = 0
+        self.ticks = []
+        self.result = None
+
+    def note_saved(self):
+        self.saved += 1
+
+    def request_now(self, force=False):
+        self.requested += 1
+        self.forced = force
+
+    def tick(self, now, wifi_connected):
+        self.ticks.append(wifi_connected)
+        result, self.result = self.result, None
+        return result
+
+
+def sync_app(tmp_path, runner, wifi="wifi Home"):
+    folder = tmp_path / "writing"
+    clock = Clock()
+    display = ImageFileDisplay(tmp_path / "out.png")
+    app = App(folder, display, load_font(config.FONT_PX), clock=clock,
+              now=lambda: datetime(2026, 11, 13, 14, 2), shutdown=lambda: None,
+              wifi_label=lambda: wifi, sync=runner)
+    return app, clock, display
+
+
+def test_ctrl_y_requests_a_sync_and_shows_status(tmp_path):
+    runner = FakeRunner()
+    app, _, _ = sync_app(tmp_path, runner)
+    app.handle(Command("sync"))
+    assert runner.requested == 1
+    assert app.status == "syncing..."
+
+
+def test_ctrl_y_without_sync_says_not_available(tmp_path):
+    app, _, _ = sync_app(tmp_path, None)
+    app.handle(Command("sync"))
+    assert "not available" in app.status
+
+
+def test_saving_tells_the_runner(tmp_path):
+    runner = FakeRunner()
+    app, _, _ = sync_app(tmp_path, runner)
+    type_text(app, "hi")
+    app.handle(Command("save"))
+    assert runner.saved == 1
+
+
+def test_tick_passes_the_wifi_state_to_the_runner(tmp_path):
+    for label, expected in [("wifi Home", True), ("wifi off", False), ("wifi n/a", False),
+                            ("wifi ...", False), ("wifi -", False)]:
+        runner = FakeRunner()
+        app, _, _ = sync_app(tmp_path / label.replace(" ", "_").replace("/", "_"), runner, wifi=label)
+        app.tick()
+        assert runner.ticks == [expected], label
+
+
+def test_sync_label_appears_in_the_top_bar_state(tmp_path):
+    app, _, _ = sync_app(tmp_path, FakeRunner("sync 14:02"))
+    assert app._screen_state().sync == "sync 14:02"
+
+
+def test_a_changed_sync_label_redraws_the_top_right_rect(tmp_path):
+    runner = FakeRunner("sync off")
+    app, clock, display = sync_app(tmp_path, runner)
+    before = len(display.calls)
+    runner.label = "sync 14:02"
+    clock.t += 0.5
+    app.tick()
+    assert display.calls[before:] == [(app.geom.top_rect, RefreshMode.FAST)]
+
+
+def _drive_changes_the_file(app, text):
+    app.path.write_text(text)
+    os.utime(app.path, ns=(app.path.stat().st_atime_ns, app.path.stat().st_mtime_ns + 5_000_000_000))
+
+
+def test_a_clean_open_file_reloads_when_drive_changed_it(tmp_path):
+    runner = FakeRunner()
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "w.md").write_text("old")
+    app, clock, _ = sync_app(tmp_path, runner)
+    assert app.buffer.text() == "old"
+    _drive_changes_the_file(app, "from drive")
+    runner.result = SyncResult("ok", "")
+    clock.t += 0.5
+    app.tick()
+    assert app.buffer.text() == "from drive"
+    assert app.status == "updated from Drive"
+
+
+def test_a_dirty_buffer_is_left_alone_when_drive_changed_the_file(tmp_path):
+    runner = FakeRunner()
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "w.md").write_text("old")
+    app, clock, _ = sync_app(tmp_path, runner)
+    app.buffer.insert("mine")
+    _drive_changes_the_file(app, "from drive")
+    runner.result = SyncResult("ok", "")
+    clock.t += 0.5
+    app.tick()
+    assert "mine" in app.buffer.text()
+    assert app.status == "changed on Drive"
+
+
+def test_our_own_save_is_not_mistaken_for_a_drive_change(tmp_path):
+    runner = FakeRunner()
+    app, clock, _ = sync_app(tmp_path, runner)
+    type_text(app, "hi")
+    app.handle(Command("save"))
+    runner.result = SyncResult("ok", "")
+    clock.t += 0.5
+    app.tick()
+    assert app.status != "updated from Drive" and app.status != "changed on Drive"
+
+
+def test_the_runner_is_not_ticked_once_shutdown_has_begun(tmp_path):
+    runner = FakeRunner()
+    app, _, _ = sync_app(tmp_path, runner)
+    app.handle(Command("quit"))
+    app.handle(Command("down"))
+    app.handle(Command("enter"))
+    assert app.screen == "bye"
+    count = len(runner.ticks)
+    app.tick()
+    assert len(runner.ticks) == count
+
+
+# ---- delete from the Open screen ----
+
+
+def folder_with(tmp_path, **named):
+    folder = tmp_path / "writing"
+    folder.mkdir(exist_ok=True)
+    for i, (name, text) in enumerate(named.items()):
+        p = folder / name
+        p.write_text(text)
+        os.utime(p, (1000 + i, 1000 + i))
+    return folder
+
+
+def open_screen(app):
+    app.handle(Command("open"))
+    assert app.screen == "open"
+
+
+def test_ctrl_d_on_the_open_screen_asks_before_deleting(tmp_path):
+    folder = folder_with(tmp_path, **{"a.md": "A", "b.md": "B"})
+    app, _, _ = make_app(tmp_path, folder)
+    open_screen(app)
+    app.handle(Command("trash"))
+    assert app.screen == "confirm_delete"
+    assert (folder / "b.md").exists() and (folder / "a.md").exists()
+    assert "b.md" in [r[0] for r in app._screen_state().rows]
+
+
+def test_escape_cancels_the_delete(tmp_path):
+    folder = folder_with(tmp_path, **{"a.md": "A"})
+    app, _, _ = make_app(tmp_path, folder)
+    open_screen(app)
+    app.handle(Command("trash"))
+    app.handle(Command("escape"))
+    assert app.screen == "open" and (folder / "a.md").exists()
+
+
+def test_enter_deletes_and_returns_to_the_open_list(tmp_path):
+    folder = folder_with(tmp_path, **{"a.md": "A", "b.md": "B"})
+    app, _, _ = make_app(tmp_path, folder)
+    open_screen(app)
+    app.handle(Command("down"))  # a.md, the older one (not the open file)
+    app.handle(Command("trash"))
+    app.handle(Command("enter"))
+    assert app.screen == "open"
+    assert not (folder / "a.md").exists()
+    assert (folder / ".trash" / "a.md").read_text() == "A"
+    assert [p.name for p in app._files] == ["b.md"]
+
+
+def test_deleting_the_open_file_opens_the_next_one(tmp_path):
+    folder = folder_with(tmp_path, **{"a.md": "A", "b.md": "B"})
+    app, _, _ = make_app(tmp_path, folder)
+    assert app.path.name == "b.md"
+    open_screen(app)
+    app.handle(Command("trash"))
+    app.handle(Command("enter"))
+    assert not (folder / "b.md").exists()
+    assert app.path.name == "a.md" and app.buffer.text() == "A"
+
+
+def test_deleting_the_only_file_leaves_a_new_empty_file_ready_to_write(tmp_path):
+    folder = folder_with(tmp_path, **{"a.md": "A"})
+    app, _, _ = make_app(tmp_path, folder)
+    open_screen(app)
+    app.handle(Command("trash"))
+    app.handle(Command("enter"))
+    assert (folder / ".trash" / "a.md").exists()
+    assert app.path.name != "a.md" and app.buffer.text() == ""
+    app.handle(Command("escape"))
+    type_text(app, "fresh")
+    app.handle(Command("save"))
+    assert app.path.read_text() == "fresh"
+
+
+def test_unsaved_edits_are_saved_before_the_open_file_is_deleted(tmp_path):
+    folder = folder_with(tmp_path, **{"a.md": "A"})
+    app, _, _ = make_app(tmp_path, folder)
+    type_text(app, "x")
+    open_screen(app)
+    app.handle(Command("trash"))
+    app.handle(Command("enter"))
+    assert (folder / ".trash" / "a.md").read_text() == "Ax"
+
+
+def test_a_save_after_drive_changed_the_file_keeps_drives_version(tmp_path):
+    runner = FakeRunner()
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "w.md").write_text("old")
+    app, _, _ = sync_app(tmp_path, runner)
+    app.buffer.insert("mine")
+    _drive_changes_the_file(app, "from drive")
+    app.handle(Command("save"))
+    assert "mine" in app.path.read_text()
+    kept = [p for p in folder.iterdir() if p.name.startswith("w.md.") and not p.name.endswith((".bak", ".tmp"))]
+    assert [p.read_text() for p in kept] == ["from drive"]
+    assert "Drive" in app.status
+
+
+def test_a_timestamp_only_change_neither_reloads_nor_warns(tmp_path):
+    runner = FakeRunner()
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "w.md").write_text("same")
+    app, clock, _ = sync_app(tmp_path, runner)
+    row, col = app.buffer.row, app.buffer.col
+    app.buffer.move("home")
+    stamp = app.path.stat().st_mtime_ns + 5_000_000_000
+    os.utime(app.path, ns=(stamp, stamp))
+    runner.result = SyncResult("ok", "")
+    clock.t += 0.5
+    app.tick()
+    assert (app.buffer.row, app.buffer.col) == (row, 0)
+    assert app.status == ""
+
+
+def test_an_open_file_renamed_away_by_sync_shows_a_conflict_status(tmp_path):
+    runner = FakeRunner()
+    folder = tmp_path / "writing"
+    folder.mkdir()
+    (folder / "w.md").write_text("old")
+    app, clock, _ = sync_app(tmp_path, runner)
+    app.path.rename(folder / "w.md.conflict1")
+    runner.result = SyncResult("conflict", "")
+    clock.t += 0.5
+    app.tick()
+    assert "conflict" in app.status.lower()
+
+
+def test_deleting_a_file_requests_a_forced_sync(tmp_path):
+    runner = FakeRunner()
+    folder = folder_with(tmp_path, **{"a.md": "A", "b.md": "B"})
+    app, _, _ = sync_app(tmp_path, runner)
+    open_screen(app)
+    app.handle(Command("down"))
+    app.handle(Command("trash"))
+    app.handle(Command("enter"))
+    assert runner.requested == 1 and runner.forced is True

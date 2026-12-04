@@ -168,3 +168,22 @@ def test_a_wifi_change_redraws_only_the_top_right_rect():
     a = state(["Hello"], (0, 5))
     b = ScreenState(a.title, a.mode_name, a.rows, a.cursor, a.highlight, a.words, a.status, "wifi Home")
     assert changed_rects(a, b, GEOM) == [GEOM.top_rect]
+
+
+def _with(a, **changes):
+    values = dict(
+        title=a.title, mode_name=a.mode_name, rows=a.rows, cursor=a.cursor, highlight=a.highlight,
+        words=a.words, status=a.status, wifi=a.wifi, sync=a.sync,
+    )
+    values.update(changes)
+    return ScreenState(**values)
+
+
+def test_a_sync_change_redraws_only_the_top_right_rect():
+    a = state(["Hello"], (0, 5))
+    assert changed_rects(a, _with(a, sync="sync 14:02"), GEOM) == [GEOM.top_rect]
+
+
+def test_wifi_and_sync_changing_together_give_one_top_rect():
+    a = state(["Hello"], (0, 5))
+    assert changed_rects(a, _with(a, wifi="wifi Home", sync="sync 14:02"), GEOM) == [GEOM.top_rect]
