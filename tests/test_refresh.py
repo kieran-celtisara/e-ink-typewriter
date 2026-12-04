@@ -140,3 +140,25 @@ def test_planner_rejects_nonsense_settings():
         RefreshPlanner(0, 40)
     with pytest.raises(ValueError):
         RefreshPlanner(60, 0)
+
+
+def test_idle_clean_is_due_after_fast_updates_and_a_quiet_spell():
+    planner = RefreshPlanner(60.0, 40)
+    planner.plan(0.0, None, False, True)
+    planner.plan(1.0, (0, 0, 32, 4), False, False)
+    assert not planner.idle_clean_due(3.0, 4.0)
+    assert planner.idle_clean_due(5.1, 4.0)
+
+
+def test_idle_clean_not_due_with_nothing_fast_since_the_last_full():
+    planner = RefreshPlanner(60.0, 40)
+    planner.plan(0.0, None, False, True)
+    assert not planner.idle_clean_due(100.0, 4.0)
+
+
+def test_a_full_refresh_clears_the_idle_clean_need():
+    planner = RefreshPlanner(60.0, 40)
+    planner.plan(0.0, None, False, True)
+    planner.plan(1.0, (0, 0, 32, 4), False, False)
+    planner.plan(2.0, None, False, True)
+    assert not planner.idle_clean_due(50.0, 4.0)

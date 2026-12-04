@@ -460,3 +460,25 @@ def test_deferred_events_render_once_on_flush(tmp_path):
     assert len(display.calls) == before + 2
     app.flush()
     assert len(display.calls) == before + 2
+
+
+def test_the_screen_is_cleaned_after_typing_stops(tmp_path):
+    app, clock, display = make_app(tmp_path)
+    type_text(app, "hi")
+    clock.t += 5.0
+    app.tick()
+    assert display.calls[-1] == (None, RefreshMode.FULL)
+    count = len(display.calls)
+    clock.t += 5.0
+    app.tick()
+    assert len(display.calls) == count
+
+
+def test_no_idle_clean_on_the_quit_screen(tmp_path):
+    app, clock, display = make_app(tmp_path)
+    type_text(app, "hi")
+    app.handle(Command("quit"))
+    count = len(display.calls)
+    clock.t += 5.0
+    app.tick()
+    assert len(display.calls) == count

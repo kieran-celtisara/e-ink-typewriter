@@ -149,17 +149,27 @@ class App:
             self._render()
 
     def tick(self) -> None:
-        if self.screen == "bye" or not self.buffer.dirty:
+        if self.screen == "bye":
             return
+        saved = self._autosave()
+        if self.screen != "edit":
+            return
+        if self._planner.idle_clean_due(self.clock(), config.REFRESH_IDLE_CLEAN_S):
+            self._render(force_full=True)
+        elif saved:
+            self._render()
+
+    def _autosave(self) -> bool:
+        """Write the buffer if the policy says so; True if a save was attempted."""
+        if not self.buffer.dirty:
+            return False
         now = self.clock()
         if not self.policy.should_save(now):
-            return
+            return False
         if not self._write():
             self.policy.note_saved(now)
             self.policy.note_edit(now)
-        if self.screen == "edit":
-            self._render_pending = False
-            self._render()
+        return True
 
     def _handle_edit(self, event: Event) -> None:
         if isinstance(event, Char):
@@ -252,7 +262,7 @@ class App:
 
     # ---- drawing ----
 
-    def _render(self) -> None:
+    def _render(self, force_full: bool = False) -> None:
         state = self._screen_state()
         image = render_screen(state, self.display.size, self.font)
         if not self.display.supports_regions:
@@ -260,7 +270,7 @@ class App:
             return
         prev = self._shown
         editing = self.screen == "edit" and self._shown_screen == "edit"
-        screen_changed = prev is None or not editing or (state.title, state.mode_name) != (prev.title, prev.mode_name)
+        screen_changed = force_full or prev is None or not editing or (state.title, state.mode_name) != (prev.title, prev.mode_name)
         scrolled = not screen_changed and self._top != self._shown_top
         rects = None if screen_changed or scrolled else changed_rects(prev, state, self.geom)
         self._shown, self._shown_screen, self._shown_top = state, self.screen, self._top

@@ -47,6 +47,7 @@ class RefreshPlanner:
         self._every_n = full_every_n
         self._last_full: float | None = None
         self._fast = 0
+        self._last_update = 0.0
 
     def plan(
         self, now: float, dirty: Rect | None, scrolled: bool, screen_changed: bool
@@ -59,8 +60,13 @@ class RefreshPlanner:
             or now - self._last_full >= self._every_s
             or self._fast >= self._every_n
         )
+        self._last_update = now
         if full:
             self._last_full, self._fast = now, 0
             return None, RefreshMode.FULL
         self._fast += 1
         return dirty, RefreshMode.FAST
+
+    def idle_clean_due(self, now: float, idle_s: float) -> bool:
+        """True when fast updates have left ghosting and nothing has been drawn for `idle_s`."""
+        return self._fast > 0 and now - self._last_update >= idle_s
