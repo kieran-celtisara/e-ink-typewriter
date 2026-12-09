@@ -36,7 +36,7 @@ def test_export_measured_part_is_not_draft(p, tmp_path, monkeypatch):
 
 
 def test_export_refuses_oversize(p, tmp_path, monkeypatch):
-    monkeypatch.setitem(export.PARTS, "big", lambda p: cq.Workplane().box(230, 20, 5))
+    monkeypatch.setitem(export.PARTS, "big", lambda p: cq.Workplane().box(400, 20, 5))
     with pytest.raises(ValueError, match="bed"):
         export_part("big", p, tmp_path, allow_estimated=True)
 

@@ -112,10 +112,15 @@ value = 56.5
 status = "estimated"
 note = "GH60 edge slot from memory"
 
-[keycap_clearance]
-value = 22.0
+[keycap_top_h]
+value = 20.0
 status = "estimated"
-note = "plate top to lid inner face, OEM-profile keycaps"
+note = "estimate: plate top to the top of the tallest keycap (OEM profile, as the old 22 mm clearance minus its 2 mm margin); measure with the real keycaps fitted"
+
+[keycap_clearance]
+value = 24.0
+status = "estimated"
+note = "plate top to the lid's front face. Must cover the tallest keycap AND the 2.5 mm the bezel sticks out of the lid front, plus a margin (20 + 2.5 + 1.5); assembly.closed_gap checks it"
 
 [wall]
 value = 2.4
@@ -225,21 +230,21 @@ note = "placeholder: panel hole for the shutdown push button"
 [lid_mass_g]
 value = 300.0
 status = "estimated"
-note = "weigh the assembled lid"
+note = "weigh the assembled lid (shell, bezel, cover, panel, Pi, HAT). While this is estimated, assembly.masses computes the lid from the model volume instead"
 
 [base_mass_g]
 value = 450.0
 status = "estimated"
-note = "weigh the assembled base"
+note = "weigh the assembled base (shell, keyboard, plate, keycaps, battery). While this is estimated, assembly.masses computes the base from the model volume instead"
 
 [open_angle_deg]
 value = 135.0
 status = "measured"
 note = "design choice: widest lid angle"
 [lid_depth]
-value = 150.0
+value = 160.0
 status = "measured"
-note = "design choice: lid and base front-to-back size; the base must fit inside it"
+note = "design choice: lid and base front-to-back size (160 so the rear bay clears the hinge lands, charger and battery)"
 
 [ribbon_offset_x]
 value = 0.0
@@ -271,3 +276,63 @@ value = 95.0
 status = "estimated"
 note = "layout guess: centre of the driver HAT + Pi stack, from the hinge edge; depends on the adapter-to-HAT cable length"
 
+
+[pcb_side_gap]
+value = 1.0
+status = "measured"
+note = "design choice: gap between the keyboard PCB/plate edge and the inner wall of the base shell"
+
+[standoff_h]
+value = 4.0
+status = "estimated"
+note = "estimate: height of the PCB standoffs above the base floor; leaves room for hot-swap sockets and pins under the board"
+
+[pcb_t]
+value = 1.6
+status = "estimated"
+note = "standard PCB thickness; confirm on the real board"
+
+[plate_above_pcb]
+value = 5.0
+status = "estimated"
+note = "estimate: PCB top to plate top for MX switches; confirm with the real plate and switches"
+
+[pcb_usb_x]
+value = 0.0
+status = "estimated"
+note = "placeholder: how far the keyboard PCB's USB-C port sits from the PCB's centre line (+ is right, seen from the front); take it from the real board"
+
+[divider_t]
+value = 2.4
+status = "measured"
+note = "design choice: wall between the keyboard tray and the rear battery bay in the base shell"
+
+[shell_corner_r]
+value = 4.0
+status = "measured"
+note = "design choice: radius of the vertical outside corners of the lid and base shells"
+
+[lid_electronics_g]
+value = 100.0
+status = "estimated"
+note = "estimate: panel + Pi Zero 2 W + driver HAT + adapter + wires + screws, grams; weigh them"
+
+[base_electronics_g]
+value = 700.0
+status = "estimated"
+note = "estimate: keyboard PCB + aluminium plate + 63 switches + keycaps + stabilizers + battery pack + charger + wires, grams; weigh them"
+
+[hinge_housing_d]
+value = 5.0
+status = "estimated"
+note = "Reell TI-C5M housing diameter (listed as a 5 mm housing); the press-fit hole size, with tolerance, comes from Reell's TI-C5M sales drawing (not yet read)"
+
+[hinge_shaft_d]
+value = 3.0
+status = "estimated"
+note = "placeholder: hole for the TI-C5M shaft end in the base lug; take from Reell's TI-C5M sales drawing"
+
+[hinge_insert_len]
+value = 14.0
+status = "estimated"
+note = "placeholder: overall length of the TI-C5M insert; take from Reell's TI-C5M sales drawing"
