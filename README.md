@@ -5,6 +5,24 @@ Design: `docs/superpowers/specs/2026-11-13-writing-app-design.md`. Plan: `docs/s
 
 Status: v1a (editor with no screen needed) is built. The panel backend (v1b) waits for the replacement adapter board.
 
+## Parts
+
+Full list with notes: `docs/parts-list.md`. Case design and the numbers it uses: `docs/superpowers/specs/2026-12-09-case-two-shell-design.md`, `case/measurements.toml`.
+
+| Part | Status |
+|---|---|
+| Raspberry Pi Zero 2 W (piShop starter kit, header soldered) | Have, running |
+| Waveshare 6" HD e-Paper kit with IT8951 driver HAT (B), replacement adapter | Have, panel works |
+| MX switches | Have |
+| MK61 hot-swap 60% PCB (61-key ANSI, USB-C, QMK/VIA) | Have, to be measured |
+| Neo60 Core plate | Have, fit with the MK61 to be checked |
+| KBD67 MKII PCB, DZ60 CNC plate | Bought earlier, not used in this design |
+| Stabilisers (PCB-mount), keycaps | To buy |
+| Battery pack, charger and boost module, power switch, shutdown button | To buy |
+| Hinges: 2 x Reell TI-C5M-0.25-01 (friction insert, quote or sample only) | To buy, availability unconfirmed |
+| M3 and M2 heat-set inserts and screws | To buy |
+| Printed case in nylon (MJF), lid and base shells plus two covers | To order once the dimensions are measured |
+
 ## Try it on your Mac or the Pi (no screen needed)
 
 ```bash

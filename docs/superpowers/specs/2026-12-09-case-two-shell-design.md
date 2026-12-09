@@ -8,7 +8,7 @@ spec (clamshell, parts list, power, anti-goals) still stands.
 - No printer: parts are ordered from an online service in **nylon MJF/SLS (PA12)**.
 - **Prototype first**: functional and plain, cheapest print, easy to revise.
 - **Two shells**: one lid shell and one base shell, each 291.8 x 160 mm, instead of a three-piece lid and two-half base.
-- **Keep the 60% DZ60RGB V2 + Plate-B.**
+- **60% keyboard.** Originally the DZ60RGB V2 + Plate-B; changed on 2026-12-09 to the MK61 hot-swap PCB (61 keys, no arrows) with a new plate. The CAD still assumes a GH60-size board (285 x 94.6 mm) until the real one is measured.
 
 ## What changed and why
 - The 220 mm Ender bed was the only reason for the split pieces. Services list about 370 x 276 x 360 mm for PA12 (JLC3DP),
