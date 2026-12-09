@@ -26,6 +26,8 @@ CLEARANCE = 1.0          # least gap allowed between features that must not merg
 CLAMP_W, CLAMP_T = 8.0, 2.4
 WIRE_NOTCH_W, WIRE_NOTCH_H = 12.0, 6.0
 BUTTON_X = 60.0
+POST_FUSE = 0.3          # how far a back-cover post sinks into the wall it stands against
+WIDE_COVER_SIDE = 100.0   # back posts sit further out than this only on a full-width lid
 
 
 def DEPTH(p: Params) -> float:
@@ -116,10 +118,15 @@ def hat_xy(p: Params) -> tuple[float, float, float, float]:
 
 
 def back_screw_xy(p: Params) -> list[tuple[float, float]]:
-    inset = joints.boss_od(p, "m3") / 2
+    # A post exactly tangent to a wall touches it along a line, which leaves a
+    # non-manifold edge in the mesh; sink it 0.3 mm into the wall so it fuses.
+    inset = joints.boss_od(p, "m3") / 2 - POST_FUSE
     side = body_w(p) / 2 - p["wall"] - inset
     top = DEPTH(p) - p["wall"] - inset
-    return [(-side, top), (side, top), (-40.0, p["wall"] + inset), (40.0, p["wall"] + inset)]
+    posts = [(-side, top), (side, top), (-40.0, p["wall"] + inset), (40.0, p["wall"] + inset)]
+    if side > WIDE_COVER_SIDE:      # a wide cover needs posts between the corners too
+        posts += [(-side / 2, top), (side / 2, top)]
+    return posts
 
 
 def land_xy(p: Params, side: int) -> tuple[float, float, float, float]:
@@ -195,27 +202,33 @@ def check_layout(p: Params) -> None:
         raise ValueError("lid layout does not work: " + "; ".join(problems))
 
 
-def build(p: Params) -> cq.Workplane:
+def build(p: Params, shell: cq.Workplane | None = None) -> cq.Workplane:
+    """The lid centre piece, or, given a hollow `shell` of the right outline and
+    height, the same features built into that shell (no seam tongues)."""
     check_layout(p)
     w, d, t, top = body_w(p) / 2, DEPTH(p), p["wall"], height(p)
     m3_depth = joints.insert_hole_depth(p, "m3")
     bezel_boss_top = t + m3_depth
 
     # --- material ---
-    part = box(-w, 0, 0, w, d, t)                                   # front plate
-    for x0, x1 in ((-w, -w + t), (w - t, w)):                       # side walls
-        part = part.union(box(x0, 0, 0, x1, d, top))
-    for y0, y1 in ((0, t), (d - t, d)):                             # hinge-edge and top walls
-        part = part.union(box(-w, y0, 0, w, y1, top))
+    if shell is not None:
+        part = shell
+    else:
+        part = box(-w, 0, 0, w, d, t)                               # front plate
+        for x0, x1 in ((-w, -w + t), (w - t, w)):                   # side walls
+            part = part.union(box(x0, 0, 0, x1, d, top))
+        for y0, y1 in ((0, t), (d - t, d)):                         # hinge-edge and top walls
+            part = part.union(box(-w, y0, 0, w, y1, top))
 
-    tongue, _ = joints.lap_pair(p, d, LAP_T)                        # seam tongues, both sides
-    seam_x = w + joints.LAP_OVERLAP / 2
-    part = part.union(tongue.translate((seam_x, 0, 0)))
-    part = part.union(tongue.mirror("YZ").translate((-seam_x, 0, 0)))
+        tongue, _ = joints.lap_pair(p, d, LAP_T)                    # seam tongues, both sides
+        seam_x = w + joints.LAP_OVERLAP / 2
+        part = part.union(tongue.translate((seam_x, 0, 0)))
+        part = part.union(tongue.mirror("YZ").translate((-seam_x, 0, 0)))
 
-    for side in (-1, 1):                                            # hinge lands
-        x0, y0, x1, y1 = land_xy(p, side)
-        part = part.union(box(x0, y0, 0, x1, y1, t + LAND_H))
+    if shell is None:                                               # bolt-on hinge lands; the shell
+        for side in (-1, 1):                                        # case has printed knuckles instead
+            x0, y0, x1, y1 = land_xy(p, side)
+            part = part.union(box(x0, y0, 0, x1, y1, t + LAND_H))
 
     od3 = joints.boss_od(p, "m3")
     for x, y in bezel_screw_xy(p):                                  # bezel screw bosses
@@ -238,7 +251,7 @@ def build(p: Params) -> cq.Workplane:
         part = part.cut(cyl(joints.insert_d(p, "m3"), t, bezel_boss_top + 1, x, y))
     for x, y in back_screw_xy(p):
         part = part.cut(cyl(joints.insert_d(p, "m3"), top - m3_depth, top + 1, x, y))
-    for side in (-1, 1):
+    for side in (-1, 1) if shell is None else ():
         land_top = t + LAND_H               # carrier screws enter from the bay; the insert
         for x, y in land_insert_xy(p, side):    # is pressed in from the front face
             part = part.cut(cyl(joints.insert_d(p, "m3"), -1, m3_depth, x, y))
@@ -248,7 +261,10 @@ def build(p: Params) -> cq.Workplane:
 
     sx0, sy0, sx1, sy1 = ribbon_slot_xy(p)
     part = part.cut(box(sx0, sy0, -1, sx1, sy1, t + 1))
-    part = part.cut(box(-WIRE_NOTCH_W / 2, -1, top - WIRE_NOTCH_H, WIRE_NOTCH_W / 2, t + 0.01, top + 1))
+    if shell is None:       # old piece: cable notch at the top of the hinge-edge wall
+        part = part.cut(box(-WIRE_NOTCH_W / 2, -1, top - WIRE_NOTCH_H, WIRE_NOTCH_W / 2, t + 0.01, top + 1))
+    else:                   # shell case: the hinge is level with the front face, so the cable
+        part = part.cut(box(-WIRE_NOTCH_W / 2, -1, t, WIRE_NOTCH_W / 2, t + 0.01, t + WIRE_NOTCH_H))  # enters low
     button = (
         cq.Workplane("XZ").circle(p["button_d"] / 2).extrude(-(t + 2))
         .translate((BUTTON_X, d - t - 1, t + p["stack_h"] / 2))

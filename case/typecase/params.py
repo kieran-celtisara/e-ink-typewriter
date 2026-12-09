@@ -52,6 +52,10 @@ class Params:
     def reset_used(self) -> None:
         self._used.clear()
 
+    def absorb_used(self, other: "Params") -> None:
+        """Count every dimension a `with_values` copy used as used here too."""
+        self._used |= other.used()
+
     def with_values(self, **values: float) -> "Params":
         """A copy with some values changed, for what-if checks. Statuses are kept."""
         table = {name: dict(row) for name, row in self._table.items()}

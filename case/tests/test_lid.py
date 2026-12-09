@@ -21,7 +21,7 @@ def test_centre_width(p):
 
 def test_centre_depth(p):
     assert size(lid_centre.build(p))[1] == pytest.approx(lid_centre.DEPTH(p))
-    assert lid_centre.DEPTH(p) == 150.0
+    assert lid_centre.DEPTH(p) == p["lid_depth"] == 160.0   # deepened from 150 for the rear bay
 
 
 def test_all_three_fit_bed(p):
